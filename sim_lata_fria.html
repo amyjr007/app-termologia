@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Sensação Térmica · Lata Fria</title>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+html, body {
+  width:100%; height:100%; overflow:hidden;
+  background:#FBF6EE;
+  font-family:'Segoe UI', Tahoma, sans-serif;
+  user-select:none; -webkit-user-select:none;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+}
+
+/* ── Particle canvas (always on top, pointer passthrough) ── */
+#particle-canvas {
+  position:fixed; inset:0;
+  pointer-events:none;
+  z-index:50;
+}
+
+/* ── Achievement flash ── */
+#achieve-flash { position:fixed; inset:0; pointer-events:none; z-index:60; opacity:0; }
+#achieve-flash.burst { animation:achieve-burst 1.5s ease-out forwards; }
+@keyframes achieve-burst {
+  0%   { opacity:0.55; background:radial-gradient(ellipse at center, rgba(255,220,80,0.92) 0%, rgba(255,180,40,0.50) 40%, transparent 70%); }
+  40%  { opacity:0.28; background:radial-gradient(ellipse at center, rgba(255,240,160,0.50) 0%, rgba(255,200,60,0.15) 50%, transparent 80%); }
+  100% { opacity:0; background:transparent; }
+}
+
+/* ── Phases ── */
+.phase {
+  position:absolute; inset:0;
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  padding:20px 28px; gap:18px;
+  opacity:0; pointer-events:none;
+  transition:opacity 0.4s ease;
+}
+.phase.active { opacity:1; pointer-events:auto; }
+
+/* ── Typography ── */
+.lesson-text {
+  font-size:clamp(14px,2vw,17px);
+  color:#1F1810; line-height:1.6;
+  text-align:center; max-width:500px;
+}
+.question-text {
+  font-size:clamp(16px,2.2vw,20px);
+  color:#1F1810; font-weight:700;
+  text-align:center;
+}
+
+/* ── Can / bread scene ── */
+.can-scene {
+  display:flex; align-items:center;
+  justify-content:center; gap:18px;
+}
+.can-wrap {
+  position:relative;
+  display:flex; align-items:center; justify-content:center;
+}
+.can-img {
+  width:clamp(108px, 24vw, 180px);
+  height:auto; display:block;
+  border-radius:14px;
+  pointer-events:none; -webkit-user-drag:none;
+  transition:filter 0.5s ease;
+}
+.can-img.warming { filter: sepia(0.2) saturate(1.1) brightness(1.05); }
+
+/* shake animation */
+.can-img.shaking { animation:canShake 0.16s linear infinite; }
+@keyframes canShake {
+  0%   { transform:translate(0,0) rotate(0deg); }
+  20%  { transform:translate(-3px,1px) rotate(-1deg); }
+  40%  { transform:translate(3px,-1px) rotate(1deg); }
+  60%  { transform:translate(-2px,2px) rotate(-0.6deg); }
+  80%  { transform:translate(2px,-1px) rotate(0.4deg); }
+  100% { transform:translate(0,0) rotate(0deg); }
+}
+
+/* invisible touch target */
+.can-touch-zone {
+  position:absolute; inset:0;
+  cursor:pointer; z-index:10;
+  border-radius:14px;
+}
+
+/* ── Digital thermometer panels ── */
+.thermo-col { display:flex; flex-direction:column; gap:10px; }
+.thermo-panel {
+  background:rgba(31,24,16,0.86);
+  border-radius:14px; padding:10px 16px;
+  min-width:92px; text-align:center;
+  border:1px solid rgba(255,255,255,0.10);
+}
+.thermo-label {
+  font-size:9px; text-transform:uppercase;
+  letter-spacing:1.5px; color:rgba(232,237,255,0.55);
+  margin-bottom:4px;
+}
+.thermo-value {
+  font-family:'Consolas','Courier New',monospace;
+  font-size:clamp(18px,2.8vw,24px); font-weight:700;
+  color:#5fb3ff; text-shadow:0 0 10px #5fb3ff;
+  transition:color 0.6s ease, text-shadow 0.6s ease;
+}
+.thermo-value.warm { color:#ffb055; text-shadow:0 0 12px rgba(255,140,50,0.8); }
+.thermo-sub {
+  font-size:8px; color:rgba(232,237,255,0.35);
+  margin-top:3px; letter-spacing:0.5px;
+}
+.thermo-panel.body { background:rgba(180,50,20,0.18); border-color:rgba(255,120,60,0.35); }
+.thermo-panel.body .thermo-label { color:rgba(31,18,8,0.72); }
+.thermo-panel.body .thermo-sub   { color:rgba(31,18,8,0.50); }
+.thermo-panel.body .thermo-value { color:#c84010; text-shadow:0 0 10px rgba(255,120,50,0.45); }
+
+/* ── Choice buttons ── */
+.choice-row { display:flex; gap:16px; justify-content:center; }
+.choice-btn {
+  padding:16px 32px; border-radius:18px;
+  font-size:clamp(16px,2.2vw,20px); font-weight:700;
+  border:2px solid; cursor:pointer;
+  transition:transform 0.12s, opacity 0.25s;
+  letter-spacing:0.04em; min-width:120px; text-align:center;
+  -webkit-tap-highlight-color:transparent;
+}
+.choice-btn:active { transform:scale(0.93); }
+.choice-btn.hot  { background:rgba(200,50,20,0.14); border-color:rgba(232,93,44,0.7); color:#c23018; }
+.choice-btn.cold { background:rgba(43,122,143,0.14); border-color:rgba(43,122,143,0.65); color:#1a5566; }
+.choice-btn.disabled { opacity:0.38; pointer-events:none; }
+.choice-btn.correct { background:rgba(74,222,128,0.15); border-color:rgba(74,222,128,0.7); color:#166633; }
+.choice-btn.wrong   { background:rgba(239,68,68,0.15); border-color:rgba(239,68,68,0.6); color:#991b1b; }
+
+/* ── Feedback card ── */
+.feedback-card {
+  background:#fff; border-radius:18px; padding:18px 22px;
+  max-width:470px; width:100%;
+  box-shadow:0 4px 24px rgba(31,24,16,0.10);
+  border:1.5px solid var(--line, rgba(31,24,16,0.10));
+}
+.feedback-card.correct { border-color:rgba(74,222,128,0.55); }
+.feedback-card.wrong   { border-color:rgba(239,68,68,0.45); }
+.feedback-icon { font-size:26px; margin-bottom:8px; text-align:center; }
+.feedback-text {
+  font-size:clamp(13px,1.8vw,15px);
+  color:#1F1810; line-height:1.65;
+  text-align:justify;
+}
+
+/* ── Energy flow labels (can + bread) ── */
+#flow-label, #flow-label-b {
+  background:rgba(80,30,10,0.88);
+  backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px);
+  border:1px solid rgba(255,140,60,0.45);
+  border-radius:10px; padding:8px 14px;
+  color:#ffd0b0; font-size:11px; font-weight:700;
+  letter-spacing:0.10em; white-space:nowrap;
+  pointer-events:none; opacity:0;
+  transition:opacity 0.35s ease;
+  box-shadow:0 0 20px rgba(255,140,60,0.22);
+}
+#flow-label.visible, #flow-label-b.visible { opacity:1; }
+
+/* ── Touch hint ── */
+.touch-hint {
+  font-size:clamp(14px,1.9vw,16px);
+  color:#5A4A3E; text-align:center;
+  line-height:1.5; max-width:360px;
+  transition:opacity 0.4s;
+}
+.touch-hint strong { color:#E85D2C; }
+.bounce-arrow {
+  display:block; font-size:26px; margin-top:6px;
+  animation:arrowBounce 0.9s ease-in-out infinite;
+}
+@keyframes arrowBounce {
+  0%,100% { transform:translateY(0); }
+  50%     { transform:translateY(-7px); }
+}
+
+/* ── Equilibrium result ── */
+.eq-result {
+  background:rgba(31,24,16,0.92);
+  border:1px solid rgba(255,214,110,0.55);
+  border-radius:18px; padding:20px 24px;
+  max-width:470px; width:100%; text-align:center;
+  box-shadow:0 0 36px rgba(255,214,80,0.18);
+}
+.eq-result-icon { font-size:28px; margin-bottom:10px; }
+.eq-result-text {
+  font-size:clamp(13px,1.8vw,15px);
+  color:#dde4ff; line-height:1.65;
+  text-align:justify;
+}
+.eq-result-text strong { color:#ffd66e; }
+
+/* ── Botão refazer ── */
+.refazer-btn {
+  margin-top:6px;
+  background:#2e1e04; color:#ffd66e;
+  border:1.5px solid #a07820; border-radius:10px;
+  padding:10px 26px; font-size:12px; font-weight:700;
+  letter-spacing:0.12em; text-transform:uppercase;
+  cursor:pointer; -webkit-tap-highlight-color:transparent;
+  transition:transform 0.12s, background 0.2s;
+}
+.refazer-btn:active { transform:scale(0.91); background:#4a3208; }
+
+/* ── Botão Próximo exemplo ── */
+.prox-btn {
+  margin-top:4px;
+  background:rgba(232,93,44,0.16); color:#c23018;
+  border:1.5px solid rgba(232,93,44,0.55); border-radius:12px;
+  padding:12px 30px; font-size:14px; font-weight:700;
+  letter-spacing:0.06em; cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+  transition:transform 0.12s, background 0.2s;
+}
+.prox-btn:active { transform:scale(0.92); background:rgba(232,93,44,0.30); }
+
+/* ── Botões de navegação (Anterior / Próximo) ── */
+.nav-row {
+  display:flex; gap:14px; justify-content:center;
+  margin-top:4px;
+}
+.nav-btn {
+  background:rgba(255,214,110,0.14); color:#ffd66e;
+  border:1px solid rgba(255,214,110,0.42); border-radius:10px;
+  padding:10px 26px; font-size:13px; font-weight:700;
+  letter-spacing:0.08em;
+  cursor:pointer; -webkit-tap-highlight-color:transparent;
+  transition:transform 0.12s, background 0.2s;
+}
+.nav-btn:active { transform:scale(0.91); background:rgba(255,214,110,0.28); }
+</style>
+</head>
+<body>
+
+<canvas id="particle-canvas"></canvas>
+<div id="achieve-flash"></div>
+
+<!-- ── FASE 1: Quiz (lata) ── -->
+<div class="phase active" id="phase-quiz">
+  <p class="lesson-text"><strong>Vamos ver se você entendeu!</strong></p>
+  <p class="lesson-text">Se você tocar na latinha a seguir:</p>
+
+  <div class="can-scene">
+    <div class="can-wrap">
+      <img src="images/metal_cold.png" id="can-q" class="can-img" alt="Latinha metálica fria">
+    </div>
+    <div class="thermo-col">
+      <div class="thermo-panel">
+        <div class="thermo-label">Lata</div>
+        <div class="thermo-value" id="thermo-q">20 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+    </div>
+  </div>
+
+  <p class="question-text">Qual sensação você vai sentir?</p>
+
+  <div class="choice-row">
+    <button class="choice-btn hot"  id="btn-hot"  onclick="choose('hot')">🔥 Quente</button>
+    <button class="choice-btn cold" id="btn-cold" onclick="choose('cold')">🧊 Frio</button>
+  </div>
+</div>
+
+<!-- ── FASE 2: Feedback + convite ao toque (lata) ── -->
+<div class="phase" id="phase-feedback">
+  <div class="feedback-card" id="feedback-card">
+    <div class="feedback-icon" id="feedback-icon"></div>
+    <p class="feedback-text" id="feedback-text"></p>
+  </div>
+
+  <div class="can-scene">
+    <div class="can-wrap" id="can-wrap">
+      <img src="images/metal_cold.png" id="can-f" class="can-img" alt="Latinha metálica fria">
+      <div class="can-touch-zone" id="can-touch-zone"></div>
+    </div>
+    <div class="thermo-col">
+      <div class="thermo-panel">
+        <div class="thermo-label">Lata</div>
+        <div class="thermo-value" id="thermo-f">20 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+      <div class="thermo-panel body">
+        <div class="thermo-label">Seu corpo</div>
+        <div class="thermo-value">36 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="flow-label">Seu dedo perde calor</div>
+
+  <div class="touch-hint" id="touch-hint">
+    Agora coloque o dedo na lata e veja o que acontece!
+    <span class="bounce-arrow">👆</span>
+  </div>
+</div>
+
+<!-- ── FASE 3: Resultado do equilíbrio (lata) ── -->
+<div class="phase" id="phase-result">
+  <div class="can-scene">
+    <div class="can-wrap">
+      <img src="images/metal_cold.png" id="can-r" class="can-img warming" alt="Latinha">
+    </div>
+    <div class="thermo-col">
+      <div class="thermo-panel">
+        <div class="thermo-label">Lata</div>
+        <div class="thermo-value warm" id="thermo-r">28 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+      <div class="thermo-panel body">
+        <div class="thermo-label">Seu dedo</div>
+        <div class="thermo-value" id="body-thermo-r">28 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="eq-result">
+    <div class="eq-result-icon">⚖️</div>
+    <p class="eq-result-text">
+      Percebeu? O calor fluiu da sua mão (<strong>36 °C</strong>) para a lata (<strong>20 °C</strong>),
+      porque o calor sempre vai do corpo mais quente pro mais frio.
+      Você <em>perdeu</em> calor para a lata — por isso sentiu <strong>"frio"</strong>.
+      Ambos chegaram a <strong>28 °C</strong>: isso é o <strong>equilíbrio térmico</strong>!
+    </p>
+  </div>
+
+  <button class="refazer-btn" onclick="resetSim()">↺ Refazer</button>
+  <button class="prox-btn" onclick="nextExample()">Próximo exemplo →</button>
+</div>
+
+<!-- ── FASE 4: Quiz (pão) ── -->
+<div class="phase" id="phase-bread-quiz">
+  <p class="lesson-text"><strong>E se tocar nesse pão?</strong></p>
+
+  <div class="can-scene">
+    <div class="can-wrap">
+      <img src="images/bread_hot.webp" id="bread-q" class="can-img" alt="Pão quente">
+    </div>
+    <div class="thermo-col">
+      <div class="thermo-panel">
+        <div class="thermo-label">Pão</div>
+        <div class="thermo-value warm" id="thermo-bq">40 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+    </div>
+  </div>
+
+  <p class="question-text">Qual sensação você vai sentir?</p>
+
+  <div class="choice-row">
+    <button class="choice-btn hot"  id="btn-b-hot"  onclick="chooseBread('hot')">🔥 Quente</button>
+    <button class="choice-btn cold" id="btn-b-cold" onclick="chooseBread('cold')">🧊 Frio</button>
+  </div>
+</div>
+
+<!-- ── FASE 5: Feedback + convite ao toque (pão) ── -->
+<div class="phase" id="phase-bread-feedback">
+  <div class="feedback-card" id="feedback-card-b">
+    <div class="feedback-icon" id="feedback-icon-b"></div>
+    <p class="feedback-text" id="feedback-text-b"></p>
+  </div>
+
+  <div class="can-scene">
+    <div class="can-wrap" id="bread-wrap-f">
+      <img src="images/bread_hot.webp" id="bread-f" class="can-img" alt="Pão quente">
+      <div class="can-touch-zone" id="bread-touch-zone"></div>
+    </div>
+    <div class="thermo-col">
+      <div class="thermo-panel">
+        <div class="thermo-label">Pão</div>
+        <div class="thermo-value warm" id="thermo-bf">40 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+      <div class="thermo-panel body">
+        <div class="thermo-label">Seu corpo</div>
+        <div class="thermo-value">36 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="flow-label-b">Seu dedo agora recebe calor do pão</div>
+
+  <div class="touch-hint" id="touch-hint-b">
+    Agora encoste o dedo no pão e sinta o que acontece!
+    <span class="bounce-arrow">👆</span>
+  </div>
+</div>
+
+<!-- ── FASE 6: Resultado do equilíbrio (pão) ── -->
+<div class="phase" id="phase-bread-result">
+  <div class="can-scene">
+    <div class="can-wrap">
+      <img src="images/bread_hot.webp" id="bread-r" class="can-img" alt="Pão">
+    </div>
+    <div class="thermo-col">
+      <div class="thermo-panel">
+        <div class="thermo-label">Pão</div>
+        <div class="thermo-value warm" id="thermo-br">38 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+      <div class="thermo-panel body">
+        <div class="thermo-label">Seu dedo</div>
+        <div class="thermo-value" id="body-thermo-br">38 °C</div>
+        <div class="thermo-sub">temperatura</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="eq-result">
+    <div class="eq-result-icon">🌡️</div>
+    <p class="eq-result-text">
+      O calor fluiu do pão (<strong>40 °C</strong>) para a sua mão (<strong>36 °C</strong>),
+      porque o calor sempre vai do corpo mais quente pro mais frio.
+      Você <em>recebeu</em> calor do pão — por isso sentiu <strong>"quente"</strong>.
+      Ambos chegaram a <strong>38 °C</strong>: sempre a mesma lei — o <strong>equilíbrio térmico</strong>!
+    </p>
+  </div>
+
+  <div class="nav-row">
+    <button class="nav-btn" onclick="prevExample()">← Anterior</button>
+    <button class="nav-btn" onclick="nextPage()">Próximo →</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var BODY_TEMP          = 36;
+  var CAN_INITIAL_TEMP   = 20;
+  var CAN_EQ_TEMP        = 28;   /* lata + dedo: equilíbrio a ~28 °C */
+  var BREAD_INITIAL_TEMP = 40;
+  var BREAD_EQ_TEMP      = 38;   /* pão + dedo: equilíbrio a ~38 °C  */
+  var TRANSFER_RATE      = 0.28;
+  var EQ_THRESHOLD       = 0.6;
+
+  /* ── State ── */
+  var currentExample = 0;   // 0 = can, 1 = bread
+
+  /* Can state */
+  var canTemp    = CAN_INITIAL_TEMP;
+  var touching   = false;
+  var xferDone   = false;
+
+  /* Bread state */
+  var breadTemp      = BREAD_INITIAL_TEMP;
+  var breadTouching  = false;
+  var breadXferDone  = false;
+  var breadSpawnAccum = 0;
+  var breadVibAccum   = 0;
+  var breadRippleAccum = 0;
+
+  /* Shared */
+  var rafId      = null;
+  var lastTs     = null;
+  var spawnAccum = 0;
+  var vibAccum   = 0;
+  var touchX     = 0;
+  var touchY     = 0;
+
+  /* ── Canvas ── */
+  var cvs = document.getElementById('particle-canvas');
+  var ctx = cvs.getContext('2d');
+  var particles = [];
+  var ripples   = [];
+
+  function resize() { cvs.width = window.innerWidth; cvs.height = window.innerHeight; }
+  window.addEventListener('resize', resize);
+  resize();
+
+  /* ── Phase helpers ── */
+  function showPhase(id) {
+    document.querySelectorAll('.phase').forEach(function (p) { p.classList.remove('active'); });
+    document.getElementById(id).classList.add('active');
+  }
+
+  function slideToPhase(toId, dir) {
+    var current = null;
+    document.querySelectorAll('.phase').forEach(function (p) {
+      if (p.classList.contains('active')) current = p;
+    });
+    var next = document.getElementById(toId);
+    if (!current || current === next) { showPhase(toId); return; }
+
+    var sign = dir > 0 ? 1 : -1;
+
+    /* Position next off-screen without transition */
+    next.style.cssText = 'opacity:1;pointer-events:none;transition:none;transform:translateX(' + (sign * 100) + '%)';
+    next.classList.add('active');
+    void next.offsetWidth; /* force reflow */
+
+    var dur = '0.35s ease';
+    next.style.cssText = 'opacity:1;pointer-events:none;transition:transform ' + dur;
+    next.style.transform = 'translateX(0)';
+
+    current.style.cssText = 'opacity:1;pointer-events:none;transition:transform ' + dur + ',opacity ' + dur;
+    current.style.transform = 'translateX(' + (-sign * 100) + '%)';
+    current.style.opacity = '0';
+
+    setTimeout(function () {
+      current.classList.remove('active');
+      current.style.cssText = '';
+      next.style.cssText    = '';
+    }, 380);
+  }
+
+  /* ── Center helpers ── */
+  function canCenter() {
+    var wrap = document.getElementById('can-wrap');
+    if (!wrap) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    var r = wrap.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  function breadCenter() {
+    var wrap = document.getElementById('bread-wrap-f');
+    if (!wrap) return { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    var r = wrap.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  /* ── Particle spawners ── */
+  /* Can: hand → can */
+  function spawnParticle() {
+    var c = canCenter();
+    particles.push({
+      x: touchX + (Math.random() - 0.5) * 28,
+      y: touchY + (Math.random() - 0.5) * 28,
+      tx: c.x + (Math.random() - 0.5) * 24,
+      ty: c.y + (Math.random() - 0.5) * 24,
+      t: 0,
+      dur: 0.45 + Math.random() * 0.38,
+      sz: 3.5 + Math.random() * 5,
+      arc: -(14 + Math.random() * 22)
+    });
+  }
+
+  /* Bread: bread → hand */
+  function spawnParticleBread() {
+    var c = breadCenter();
+    particles.push({
+      x: c.x + (Math.random() - 0.5) * 24,
+      y: c.y + (Math.random() - 0.5) * 24,
+      tx: touchX + (Math.random() - 0.5) * 28,
+      ty: touchY + (Math.random() - 0.5) * 28,
+      t: 0,
+      dur: 0.45 + Math.random() * 0.38,
+      sz: 3.5 + Math.random() * 5,
+      arc: -(14 + Math.random() * 22)
+    });
+  }
+
+  /* ── Ripple spawners ── */
+  var rippleAccum = 0;
+
+  function spawnRippleAt(center) {
+    ripples.push({ x: center.x, y: center.y, t: 0, dur: 0.9 });
+  }
+
+  /* ── Quiz answers ── */
+  function choose(answer) {
+    var correct = (answer === 'cold');
+    document.getElementById('btn-hot').classList.add('disabled');
+    document.getElementById('btn-cold').classList.add('disabled');
+    if (answer === 'hot')  document.getElementById('btn-hot').classList.add('wrong');
+    if (answer === 'cold') document.getElementById('btn-cold').classList.add('correct');
+
+    if (navigator.vibrate) {
+      navigator.vibrate(correct ? [30, 50, 70] : [80, 40, 120]);
+    }
+
+    setTimeout(function () {
+      var card = document.getElementById('feedback-card');
+      var icon = document.getElementById('feedback-icon');
+      var text = document.getElementById('feedback-text');
+      if (correct) {
+        card.className = 'feedback-card correct';
+        icon.textContent = '🎉';
+        text.innerHTML = '<strong>Correto!</strong> Sua mão está a 36 °C e a lata a 20 °C. O calor flui sempre do corpo <em>mais quente</em> para o mais frio — ou seja, da sua mão para a lata. Você <strong>perde</strong> calor, e é isso que o seu corpo interpreta como <strong>"frio"</strong>!';
+      } else {
+        card.className = 'feedback-card wrong';
+        icon.textContent = '🤔';
+        text.innerHTML = 'Quase! Lembra: o calor sempre flui do mais quente para o mais frio. Sua mão está a <strong>36 °C</strong> e a lata a <strong>20 °C</strong>. Então o calor sai da sua mão e vai para a lata — você <em>perde</em> energia. Por isso a sensação é de <strong>"frio"</strong>, não de quente!';
+      }
+      showPhase('phase-feedback');
+      startAnimLoop();
+    }, 700);
+  }
+  window.choose = choose;
+
+  function chooseBread(answer) {
+    var correct = (answer === 'hot');
+    document.getElementById('btn-b-hot').classList.add('disabled');
+    document.getElementById('btn-b-cold').classList.add('disabled');
+    if (answer === 'hot')  document.getElementById('btn-b-hot').classList.add('correct');
+    if (answer === 'cold') document.getElementById('btn-b-cold').classList.add('wrong');
+
+    if (navigator.vibrate) {
+      navigator.vibrate(correct ? [30, 50, 70] : [80, 40, 120]);
+    }
+
+    setTimeout(function () {
+      var card = document.getElementById('feedback-card-b');
+      var icon = document.getElementById('feedback-icon-b');
+      var text = document.getElementById('feedback-text-b');
+      if (correct) {
+        card.className = 'feedback-card correct';
+        icon.textContent = '🎉';
+        text.innerHTML = '<strong>Correto!</strong> O pão está a 40 °C e sua mão a 36 °C. O calor flui do pão para a sua mão — você <strong>recebe</strong> calor, e é isso que o seu corpo interpreta como <strong>"quente"</strong>!';
+      } else {
+        card.className = 'feedback-card wrong';
+        icon.textContent = '🤔';
+        text.innerHTML = 'Quase! O pão está a <strong>40 °C</strong> e sua mão a <strong>36 °C</strong>. O calor sempre vai do mais quente para o mais frio — ou seja, do pão para a sua mão. Você <em>recebe</em> energia, então a sensação é de <strong>"quente"</strong>!';
+      }
+      slideToPhase('phase-bread-feedback', 1);
+      startAnimLoop();
+    }, 700);
+  }
+  window.chooseBread = chooseBread;
+
+  /* ── Example navigation ── */
+  function nextExample() {
+    currentExample = 1;
+    breadTemp        = BREAD_INITIAL_TEMP;
+    breadTouching    = false;
+    breadXferDone    = false;
+    breadSpawnAccum  = 0;
+    breadVibAccum    = 0;
+    breadRippleAccum = 0;
+    particles.length = 0;
+    ripples.length   = 0;
+
+    /* Reset bread quiz buttons */
+    document.getElementById('btn-b-hot').className  = 'choice-btn hot';
+    document.getElementById('btn-b-cold').className = 'choice-btn cold';
+    /* Reset bread thermometer */
+    var tbf = document.getElementById('thermo-bf');
+    if (tbf) tbf.textContent = '40 °C';
+
+    slideToPhase('phase-bread-quiz', 1);
+  }
+  window.nextExample = nextExample;
+
+  function prevExample() {
+    currentExample = 0;
+    canTemp     = CAN_INITIAL_TEMP;
+    touching    = false;
+    xferDone    = false;
+    spawnAccum  = 0;
+    vibAccum    = 0;
+    rippleAccum = 0;
+    particles.length = 0;
+    ripples.length   = 0;
+
+    /* Reset can elements */
+    var tf = document.getElementById('thermo-f');
+    if (tf) { tf.textContent = '20 °C'; tf.classList.remove('warm'); }
+    var canImg = document.getElementById('can-f');
+    if (canImg) canImg.classList.remove('shaking');
+    var fl = document.getElementById('flow-label');
+    if (fl) fl.classList.remove('visible');
+    var hint = document.getElementById('touch-hint');
+    if (hint) hint.style.opacity = '';
+    document.getElementById('btn-hot').className  = 'choice-btn hot';
+    document.getElementById('btn-cold').className = 'choice-btn cold';
+
+    slideToPhase('phase-quiz', -1);
+  }
+  window.prevExample = prevExample;
+
+  function nextPage() {
+    window.parent.postMessage({ action: 'nav-next' }, '*');
+  }
+  window.nextPage = nextPage;
+
+  /* ── Main animation loop ── */
+  function animLoop(ts) {
+    if (lastTs === null) lastTs = ts;
+    var dt = Math.min((ts - lastTs) / 1000, 0.05);
+    lastTs = ts;
+
+    ctx.clearRect(0, 0, cvs.width, cvs.height);
+
+    if (currentExample === 0) {
+      /* ── Can: heat flows hand → can ── */
+      if (touching && !xferDone) {
+        var diff = CAN_EQ_TEMP - canTemp;
+        if (diff > EQ_THRESHOLD) {
+          canTemp = CAN_EQ_TEMP - diff * Math.exp(-TRANSFER_RATE * dt);
+
+          var t = document.getElementById('thermo-f');
+          if (t) {
+            t.textContent = canTemp.toFixed(1) + ' °C';
+            if (canTemp > 24) t.classList.add('warm');
+          }
+
+          var fl = document.getElementById('flow-label');
+          if (fl) fl.classList.add('visible');
+
+          spawnAccum += dt * (7 + diff * 0.22);
+          while (spawnAccum >= 1) { spawnParticle(); spawnAccum -= 1; }
+
+          rippleAccum += dt;
+          if (rippleAccum >= 0.45) { rippleAccum = 0; spawnRippleAt(canCenter()); }
+
+          vibAccum += dt;
+          var vInt = Math.max(0.04, (EQ_THRESHOLD / diff) * 0.30);
+          var vDur = Math.max(8, Math.round(8 + diff * 2.2));
+          if (vibAccum >= vInt) { vibAccum = 0; if (navigator.vibrate) navigator.vibrate(vDur); }
+
+        } else if (!xferDone) {
+          xferDone = true;
+          canTemp  = CAN_EQ_TEMP;
+          touching = false;
+
+          var canImg = document.getElementById('can-f');
+          if (canImg) canImg.classList.remove('shaking');
+          var fl2 = document.getElementById('flow-label');
+          if (fl2) fl2.classList.remove('visible');
+
+          if (navigator.vibrate) navigator.vibrate([60, 40, 120, 40, 80]);
+          var flash = document.getElementById('achieve-flash');
+          flash.classList.remove('burst');
+          void flash.offsetWidth;
+          flash.classList.add('burst');
+
+          document.getElementById('thermo-r').textContent      = CAN_EQ_TEMP + ' °C';
+          document.getElementById('body-thermo-r').textContent = CAN_EQ_TEMP + ' °C';
+
+          setTimeout(function () { showPhase('phase-result'); }, 900);
+        }
+      }
+
+    } else {
+      /* ── Bread: heat flows bread → hand ── */
+      if (breadTouching && !breadXferDone) {
+        var bDiff = breadTemp - BREAD_EQ_TEMP;
+        if (bDiff > EQ_THRESHOLD) {
+          breadTemp = BREAD_EQ_TEMP + bDiff * Math.exp(-TRANSFER_RATE * dt);
+
+          var tbf = document.getElementById('thermo-bf');
+          if (tbf) tbf.textContent = breadTemp.toFixed(1) + ' °C';
+
+          var flb = document.getElementById('flow-label-b');
+          if (flb) flb.classList.add('visible');
+
+          breadSpawnAccum += dt * (7 + bDiff * 0.22);
+          while (breadSpawnAccum >= 1) { spawnParticleBread(); breadSpawnAccum -= 1; }
+
+          breadRippleAccum += dt;
+          if (breadRippleAccum >= 0.45) { breadRippleAccum = 0; spawnRippleAt(breadCenter()); }
+
+          breadVibAccum += dt;
+          var bvInt = Math.max(0.04, (EQ_THRESHOLD / bDiff) * 0.30);
+          var bvDur = Math.max(8, Math.round(8 + bDiff * 2.2));
+          if (breadVibAccum >= bvInt) { breadVibAccum = 0; if (navigator.vibrate) navigator.vibrate(bvDur); }
+
+        } else if (!breadXferDone) {
+          breadXferDone = true;
+          breadTemp     = BREAD_EQ_TEMP;
+          breadTouching = false;
+
+          var breadImg = document.getElementById('bread-f');
+          if (breadImg) breadImg.classList.remove('shaking');
+          var flb2 = document.getElementById('flow-label-b');
+          if (flb2) flb2.classList.remove('visible');
+
+          if (navigator.vibrate) navigator.vibrate([60, 40, 120, 40, 80]);
+          var flash2 = document.getElementById('achieve-flash');
+          flash2.classList.remove('burst');
+          void flash2.offsetWidth;
+          flash2.classList.add('burst');
+
+          document.getElementById('thermo-br').textContent       = BREAD_EQ_TEMP + ' °C';
+          document.getElementById('body-thermo-br').textContent  = BREAD_EQ_TEMP + ' °C';
+
+          setTimeout(function () { slideToPhase('phase-bread-result', 1); }, 900);
+        }
+      }
+    }
+
+    /* ── Draw particles ── */
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.t += dt;
+      var u = p.t / p.dur;
+      if (u >= 1) { particles.splice(i, 1); continue; }
+      var px = p.x + (p.tx - p.x) * u;
+      var py = p.y + (p.ty - p.y) * u + Math.sin(u * Math.PI) * p.arc;
+      var alpha = Math.sin(u * Math.PI);
+      var pr = p.sz * (0.6 + alpha * 0.6);
+      var grd = ctx.createRadialGradient(px, py, 0, px, py, pr);
+      grd.addColorStop(0,   'rgba(255,210,80,' + (alpha * 0.95) + ')');
+      grd.addColorStop(0.4, 'rgba(255,120,40,' + (alpha * 0.72) + ')');
+      grd.addColorStop(1,   'rgba(200,50,10,0)');
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fillStyle = grd;
+      ctx.fill();
+    }
+
+    /* ── Draw ripples ── */
+    for (var j = ripples.length - 1; j >= 0; j--) {
+      var rp = ripples[j];
+      rp.t += dt;
+      var ru = rp.t / rp.dur;
+      if (ru >= 1) { ripples.splice(j, 1); continue; }
+      var rs = 8 + ru * 38;
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rs, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(255,150,50,' + ((1 - ru) * 0.65) + ')';
+      ctx.lineWidth = 2.5 * (1 - ru);
+      ctx.stroke();
+    }
+
+    rafId = requestAnimationFrame(animLoop);
+  }
+
+  function startAnimLoop() {
+    if (rafId) return;
+    lastTs = null;
+    rafId = requestAnimationFrame(animLoop);
+  }
+
+  /* ── Touch: can ── */
+  function onTouchStart(e) {
+    if (xferDone) return;
+    e.preventDefault();
+    var src = (e.touches && e.touches[0]) ? e.touches[0] : e;
+    touchX = src.clientX;
+    touchY = src.clientY;
+    touching = true;
+
+    var hint = document.getElementById('touch-hint');
+    if (hint) hint.style.opacity = '0';
+
+    var canImg = document.getElementById('can-f');
+    if (canImg) canImg.classList.add('shaking');
+
+    window.addEventListener('touchmove',   onTouchMove,   { passive: false });
+    window.addEventListener('touchend',    onTouchEnd,    { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd,    { passive: true });
+    window.addEventListener('mouseup',     onTouchEnd);
+  }
+
+  function onTouchMove(e) {
+    if (!touching) return;
+    var src = (e.touches && e.touches[0]) ? e.touches[0] : e;
+    touchX = src.clientX;
+    touchY = src.clientY;
+  }
+
+  function onTouchEnd() {
+    touching = false;
+    spawnAccum = 0;
+    var fl = document.getElementById('flow-label');
+    if (fl && !xferDone) fl.classList.remove('visible');
+    var canImg = document.getElementById('can-f');
+    if (canImg) canImg.classList.remove('shaking');
+    window.removeEventListener('touchmove',   onTouchMove);
+    window.removeEventListener('touchend',    onTouchEnd);
+    window.removeEventListener('touchcancel', onTouchEnd);
+    window.removeEventListener('mouseup',     onTouchEnd);
+  }
+
+  var zone = document.getElementById('can-touch-zone');
+  if (zone) {
+    zone.addEventListener('touchstart', onTouchStart, { passive: false });
+    zone.addEventListener('mousedown',  onTouchStart);
+  }
+
+  /* ── Touch: bread ── */
+  function onBreadTouchStart(e) {
+    if (breadXferDone) return;
+    e.preventDefault();
+    var src = (e.touches && e.touches[0]) ? e.touches[0] : e;
+    touchX = src.clientX;
+    touchY = src.clientY;
+    breadTouching = true;
+
+    var hint = document.getElementById('touch-hint-b');
+    if (hint) hint.style.opacity = '0';
+
+    var breadImg = document.getElementById('bread-f');
+    if (breadImg) breadImg.classList.add('shaking');
+
+    window.addEventListener('touchmove',   onBreadTouchMove,   { passive: false });
+    window.addEventListener('touchend',    onBreadTouchEnd,    { passive: true });
+    window.addEventListener('touchcancel', onBreadTouchEnd,    { passive: true });
+    window.addEventListener('mouseup',     onBreadTouchEnd);
+  }
+
+  function onBreadTouchMove(e) {
+    if (!breadTouching) return;
+    var src = (e.touches && e.touches[0]) ? e.touches[0] : e;
+    touchX = src.clientX;
+    touchY = src.clientY;
+  }
+
+  function onBreadTouchEnd() {
+    breadTouching = false;
+    breadSpawnAccum = 0;
+    var fl = document.getElementById('flow-label-b');
+    if (fl && !breadXferDone) fl.classList.remove('visible');
+    var breadImg = document.getElementById('bread-f');
+    if (breadImg) breadImg.classList.remove('shaking');
+    window.removeEventListener('touchmove',   onBreadTouchMove);
+    window.removeEventListener('touchend',    onBreadTouchEnd);
+    window.removeEventListener('touchcancel', onBreadTouchEnd);
+    window.removeEventListener('mouseup',     onBreadTouchEnd);
+  }
+
+  var breadZone = document.getElementById('bread-touch-zone');
+  if (breadZone) {
+    breadZone.addEventListener('touchstart', onBreadTouchStart, { passive: false });
+    breadZone.addEventListener('mousedown',  onBreadTouchStart);
+  }
+
+  /* ── Refazer (full reset) ── */
+  function resetSim() {
+    if (navigator.vibrate) navigator.vibrate(25);
+
+    currentExample   = 0;
+    canTemp          = CAN_INITIAL_TEMP;
+    touching         = false;
+    xferDone         = false;
+    spawnAccum       = 0;
+    vibAccum         = 0;
+    rippleAccum      = 0;
+    breadTemp        = BREAD_INITIAL_TEMP;
+    breadTouching    = false;
+    breadXferDone    = false;
+    breadSpawnAccum  = 0;
+    breadVibAccum    = 0;
+    breadRippleAccum = 0;
+    lastTs           = null;
+    particles.length = 0;
+    ripples.length   = 0;
+
+    var tf = document.getElementById('thermo-f');
+    if (tf) { tf.textContent = '20 °C'; tf.classList.remove('warm'); }
+    var canImg = document.getElementById('can-f');
+    if (canImg) canImg.classList.remove('shaking');
+    var fl = document.getElementById('flow-label');
+    if (fl) fl.classList.remove('visible');
+    var hint = document.getElementById('touch-hint');
+    if (hint) hint.style.opacity = '';
+    document.getElementById('btn-hot').className  = 'choice-btn hot';
+    document.getElementById('btn-cold').className = 'choice-btn cold';
+
+    showPhase('phase-quiz');
+  }
+  window.resetSim = resetSim;
+
+})();
+</script>
+</body>
+</html>

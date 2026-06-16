@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Exercício · Temperatura</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Nunito:wght@400;600;700&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;1,9..144,300&display=swap');
+  *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
+  html,body{height:100%;overflow:hidden;}
+  body{background:#FBF6EE;font-family:'Nunito',sans-serif;touch-action:manipulation;}
+
+  .exercise{
+    display:flex;flex-direction:column;
+    height:100%;
+    padding:14px 20px 20px;gap:10px;
+  }
+  .prompt{
+    font-family:'Fraunces',serif;font-weight:400;
+    font-variation-settings:'opsz' 24;
+    font-size:clamp(18px,1.9vw,22px);line-height:1.55;
+    color:#3a2a1a;flex-shrink:0;
+  }
+
+  /* grade 2×2 — .card é item direto do grid */
+  .cards-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    grid-template-rows:1fr 1fr;
+    gap:10px;
+    flex:1;
+    min-height:0;
+    max-height:58vh;
+    padding:8px;
+  }
+
+  /* card é item direto do grid → tem altura definida */
+  .card{
+    position:relative;
+    border-radius:14px;
+    overflow:hidden;
+    border:3px solid rgba(0,0,0,0.08);
+    background:#d4c8b8;
+    box-shadow:0 2px 10px rgba(0,0,0,.12);
+    cursor:pointer;
+    user-select:none;
+    -webkit-tap-highlight-color:transparent;
+    transition:border-color .25s,box-shadow .25s,transform .12s;
+  }
+  .card:active{transform:scale(.97);}
+  .card.selected{
+    border-color:#4ade80;
+    box-shadow:0 0 0 1px #4ade80,0 4px 20px rgba(74,222,128,.28);
+  }
+
+  /* imagem: 66% do card, centralizada 2px à esquerda */
+  .card img{
+    position:absolute;
+    width:66%;height:66%;
+    object-fit:contain;
+    left:calc(50% - 2px);top:50%;
+    transform:translate(-50%,-50%);
+    pointer-events:none;
+    z-index:1;
+  }
+
+  /* canvas da lupa: cobre o card inteiro, desenhado em cima da imagem */
+  .lens-cvs{
+    position:absolute;
+    top:0;left:0;
+    width:100%;height:100%;
+    z-index:10;
+    pointer-events:none;
+    display:block;
+  }
+
+  .card[data-id="bread"] img { width:100%; height:100%; }
+  .card[data-id="water"] img { width:100%; height:100%; mix-blend-mode:multiply; }
+
+  /* badge de ordem: canto superior-esquerdo, acima de tudo */
+  .order-badge{
+    position:absolute;
+    top:8px;left:8px;
+    width:30px;height:30px;border-radius:50%;
+    background:#22c55e;color:#fff;
+    font-family:'Orbitron',monospace;font-size:14px;font-weight:700;
+    display:none;align-items:center;justify-content:center;
+    z-index:20;box-shadow:0 2px 8px rgba(0,0,0,.28);
+  }
+
+  /* ── Feedback ── */
+  .feedback{
+    position:fixed;inset:0;z-index:200;
+    background:rgba(40,25,10,.50);backdrop-filter:blur(5px);
+    display:flex;align-items:flex-end;justify-content:center;
+    opacity:0;pointer-events:none;transition:opacity .3s ease;
+  }
+  .feedback.visible{opacity:1;pointer-events:all;}
+  .fb-panel{
+    position:relative;
+    width:100%;max-width:700px;background:#FBF6EE;
+    border-radius:20px 20px 0 0;padding:20px 22px 24px;
+    transform:translateY(100%);
+    transition:transform .42s cubic-bezier(.22,1,.36,1);
+    border-top:1px solid rgba(200,180,150,.4);
+    margin-bottom:30px;
+  }
+  .feedback.visible .fb-panel{transform:translateY(0);}
+  .fb-eyebrow{
+    font-family:'Orbitron',monospace;font-size:10px;
+    letter-spacing:.20em;text-transform:uppercase;
+    color:#b09070;margin-bottom:14px;
+  }
+  .thermo-row{display:flex;gap:10px;margin-bottom:14px;align-items:flex-end;}
+  .thermo-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;}
+  .thermo-item img{width:48px;height:48px;object-fit:cover;border-radius:10px;border:2px solid rgba(0,0,0,.10);}
+  .thermo-tube{width:10px;height:60px;background:rgba(0,0,0,.08);border-radius:5px;position:relative;overflow:hidden;}
+  .thermo-mercury{position:absolute;bottom:0;left:0;width:100%;border-radius:5px;height:0%;transition:height .9s cubic-bezier(.34,1.26,.64,1);}
+  .thermo-temp{font-family:'Orbitron',monospace;font-size:12px;font-weight:700;color:#4a3020;background:#ede0cc;padding:2px 6px;border-radius:4px;letter-spacing:.05em;}
+  .verdict{border-radius:12px;padding:12px 16px;margin-bottom:12px;display:flex;align-items:center;gap:10px;}
+  .verdict.correct{background:#dcfce7;}
+  .verdict.wrong{background:#fef9c3;}
+  .verdict-icon{font-size:22px;flex-shrink:0;}
+  .verdict-text h3{font-family:'Fraunces',serif;font-size:16px;color:#14532d;margin-bottom:2px;}
+  .verdict.wrong .verdict-text h3{color:#713f12;}
+  .verdict-text p{font-size:12px;color:#166534;opacity:.85;}
+  .verdict.wrong .verdict-text p{color:#854d0e;}
+  .btn-retry{
+    position:absolute;
+    top:14px;right:16px;
+    width:40px;height:40px;
+    border-radius:50%;border:none;
+    background:linear-gradient(135deg,#d97706,#b45309);
+    color:#fff;
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+    box-shadow:0 3px 12px rgba(180,83,9,.35);
+    transition:transform .2s,box-shadow .2s;
+  }
+  .btn-retry:active{transform:scale(.88);box-shadow:0 1px 6px rgba(180,83,9,.25);}
+  .btn-retry svg{width:18px;height:18px;pointer-events:none;}
+</style>
+</head>
+<body>
+
+<div class="exercise">
+  <p class="prompt">Vejamos se você entendeu: Observe as imagens a seguir e marque os cards em ordem crescente de temperatura.</p>
+  <div class="cards-grid" id="grid"></div>
+</div>
+
+<div class="feedback" id="feedback">
+  <div class="fb-panel">
+    <div class="fb-eyebrow">Resultado · Temperatura</div>
+    <div class="thermo-row" id="thermo-row"></div>
+    <div class="verdict" id="verdict"></div>
+    <button class="btn-retry" id="btn-retry" onclick="resetExercise()" aria-label="Tentar novamente">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="1 4 1 10 7 10"/>
+        <path d="M3.51 15a9 9 0 1 0 .49-4.02"/>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<script>
+const CARDS = [
+  { id:'metal',  img:'images/metal_cold.png',  temp:5,  tf:0.04 },
+  { id:'water',  img:'images/glass_water.png',  temp:18, tf:0.22 },
+  { id:'bread',  img:'images/bread_hot.webp',  temp:65, tf:0.62 },
+  { id:'coffee', img:'images/cofee_hot.webp',  temp:85, tf:0.88 },
+];
+const CORRECT = ['metal','water','bread','coffee'];
+const DPR = window.devicePixelRatio || 1;
+let selected = [];
+let canvData = {};
+
+function shuffle(arr){
+  const a=[...arr];
+  for(let i=a.length-1;i>0;i--){const j=(Math.random()*(i+1))|0;[a[i],a[j]]=[a[j],a[i]];}
+  return a;
+}
+
+function mkParticles(){
+  const PR=0.12, hSp=PR*2.35, vSp=hSp*0.866;
+  const cols=Math.ceil(2.3/hSp)+1, rows=Math.ceil(2.3/vSp)+1;
+  const pts=[];
+  for(let row=0;row<rows;row++){
+    for(let col=0;col<cols;col++){
+      const hOff=(row&1)*hSp*0.5;
+      const bx=-(cols-1)*hSp/2+col*hSp+hOff;
+      const by=-(rows-1)*vSp/2+row*vSp;
+      if(bx*bx+by*by<0.72)
+        pts.push({x:bx,y:by,vx:0,vy:0,bx,by,hue:Math.random()*25});
+    }
+  }
+  return pts;
+}
+
+function buildGrid(){
+  const display = shuffle(CARDS);
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  canvData = {}; selected = [];
+
+  display.forEach(card=>{
+    /* .card é item direto do grid — sem wrapper intermediário */
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.dataset.id = card.id;
+
+    const img = document.createElement('img');
+    img.src = card.img; img.alt = ''; img.draggable = false;
+
+    const cvs = document.createElement('canvas');
+    cvs.className = 'lens-cvs';
+
+    const badge = document.createElement('div');
+    badge.className = 'order-badge';
+    badge.id = 'badge-' + card.id;
+
+    el.appendChild(img);
+    el.appendChild(cvs);
+    el.appendChild(badge);
+    el.addEventListener('pointerdown', ()=>onCardClick(card.id));
+
+    grid.appendChild(el);
+    canvData[card.id] = {canvas:cvs, particles:mkParticles(), tf:card.tf};
+  });
+}
+
+function onCardClick(id){
+  const idx = selected.indexOf(id);
+  if(idx >= 0){ selected.splice(idx,1); }
+  else{ if(selected.length >= 4) return; selected.push(id); }
+  updateUI();
+  if(selected.length === 4) setTimeout(showFeedback, 380);
+}
+
+function updateUI(){
+  CARDS.forEach(card=>{
+    const el    = document.querySelector('.card[data-id="'+card.id+'"]');
+    const badge = document.getElementById('badge-'+card.id);
+    if(!el) return;
+    const idx = selected.indexOf(card.id);
+    if(idx >= 0){
+      el.classList.add('selected');
+      badge.textContent = idx+1;
+      badge.style.display = 'flex';
+    } else {
+      el.classList.remove('selected');
+      badge.textContent = '';
+      badge.style.display = 'none';
+    }
+  });
+}
+
+function showFeedback(){
+  const correct = selected.every((id,i)=>id===CORRECT[i]);
+  const maxTemp = 85;
+  const row = document.getElementById('thermo-row');
+  row.innerHTML = '';
+
+  if(correct){
+    /* resposta correta: mostra termômetros com imagens */
+    [...CARDS].sort((a,b)=>a.temp-b.temp).forEach(card=>{
+      const pct = (card.temp/maxTemp)*100;
+      const hue = Math.round(200-(card.temp/maxTemp)*200);
+      const item = document.createElement('div'); item.className='thermo-item';
+      const im   = document.createElement('img'); im.src=card.img; im.alt='';
+      const tube = document.createElement('div'); tube.className='thermo-tube';
+      const merc = document.createElement('div'); merc.className='thermo-mercury';
+      merc.style.background = 'hsl('+hue+',85%,48%)';
+      tube.appendChild(merc);
+      const tv = document.createElement('div'); tv.className='thermo-temp';
+      tv.textContent = card.temp+'°C';
+      item.appendChild(im); item.appendChild(tube); item.appendChild(tv);
+      row.appendChild(item);
+      setTimeout(()=>{ merc.style.height=pct+'%'; }, 120);
+    });
+  }
+  /* resposta errada: thermo-row fica vazio */
+
+  const ve = document.getElementById('verdict');
+  if(correct){
+    ve.className='verdict correct';
+    ve.innerHTML='<div class="verdict-icon">🎉</div><div class="verdict-text"><h3>Parabéns, você entendeu que quanto mais agitadas as partículas, maior sua temperatura.</h3></div>';
+  } else {
+    ve.className='verdict wrong';
+    ve.innerHTML='<div class="verdict-icon">💡</div><div class="verdict-text"><h3>Quase lá!</h3><p>Lembre-se que quanto mais agitadas as partículas, maior a temperatura.</p></div>';
+  }
+  document.getElementById('feedback').classList.add('visible');
+}
+
+function resetExercise(){
+  document.getElementById('feedback').classList.remove('visible');
+  setTimeout(buildGrid, 360);
+}
+
+/* ── canvas / animação ── */
+function resizeCanvas(cvs){
+  const r = cvs.getBoundingClientRect();
+  if(!r.width || !r.height) return false;
+  const w = Math.round(r.width*DPR), h = Math.round(r.height*DPR);
+  if(cvs.width===w && cvs.height===h) return false;
+  cvs.width = w; cvs.height = h;
+  cvs.getContext('2d').setTransform(DPR,0,0,DPR,0,0);
+  return true;
+}
+
+function drawLens(data){
+  const {canvas, particles, tf} = data;
+  resizeCanvas(canvas);
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width/DPR, H = canvas.height/DPR;
+  if(!W || !H) return;
+  ctx.clearRect(0,0,W,H);
+
+  /* lupa: quadrante superior-direito */
+  const R  = Math.min(W,H) * 0.27;
+  const CX = W * 0.68, CY = H * 0.24;
+
+  /* ponto focal na imagem (região ampliada) */
+  const fX = W * 0.38, fY = H * 0.52;
+
+  /* ── hastes de callout ── */
+  const ddx = CX-fX, ddy = CY-fY;
+  const dist = Math.hypot(ddx,ddy);
+  const unx = ddx/dist, uny = ddy/dist;
+  const ppx = -uny,    ppy =  unx;
+  const spread = R * 0.55;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(140,190,220,0.50)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(fX, fY);
+  ctx.lineTo(CX + ppx*spread - unx*R, CY + ppy*spread - uny*R);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(fX, fY);
+  ctx.lineTo(CX - ppx*spread - unx*R, CY - ppy*spread - uny*R);
+  ctx.stroke();
+  ctx.restore();
+
+  /* marcador no ponto focal */
+  ctx.save();
+  ctx.strokeStyle = 'rgba(140,200,230,0.65)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([2,3]);
+  ctx.beginPath(); ctx.arc(fX,fY,R*0.14,0,Math.PI*2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+
+  /* ── círculo da lupa ── */
+  ctx.save();
+  ctx.beginPath(); ctx.arc(CX,CY,R,0,Math.PI*2); ctx.clip();
+  const bg = ctx.createRadialGradient(CX,CY,0,CX,CY,R);
+  bg.addColorStop(0,'#0d1b2a'); bg.addColorStop(1,'#0a1520');
+  ctx.fillStyle = bg; ctx.fillRect(CX-R,CY-R,R*2,R*2);
+
+  ctx.strokeStyle='rgba(60,180,255,0.05)'; ctx.lineWidth=0.5;
+  for(let x=CX-R;x<CX+R;x+=R*0.26){ctx.beginPath();ctx.moveTo(x,CY-R);ctx.lineTo(x,CY+R);ctx.stroke();}
+  for(let y=CY-R;y<CY+R;y+=R*0.26){ctx.beginPath();ctx.moveTo(CX-R,y);ctx.lineTo(CX+R,y);ctx.stroke();}
+
+  /* física */
+  const kick=0.001+tf*0.025, maxV=0.004+tf*0.055, K=0.22, D=0.78, PR=0.12;
+  for(const p of particles){
+    p.vx += (p.bx-p.x)*K + (Math.random()-0.5)*kick;
+    p.vy += (p.by-p.y)*K + (Math.random()-0.5)*kick;
+    p.vx *= D; p.vy *= D;
+    const v = Math.hypot(p.vx,p.vy);
+    if(v>maxV){p.vx=p.vx/v*maxV; p.vy=p.vy/v*maxV;}
+    p.x += p.vx; p.y += p.vy;
+  }
+  const minD = PR*2*0.95;
+  for(let i=0;i<particles.length;i++){
+    for(let j=i+1;j<particles.length;j++){
+      const a=particles[i], b=particles[j];
+      const ex=b.x-a.x, ey=b.y-a.y, d2=ex*ex+ey*ey;
+      if(d2<minD*minD && d2>1e-8){
+        const d=Math.sqrt(d2), ov=(minD-d)*0.5, nx=ex/d, ny=ey/d;
+        a.x-=nx*ov; a.y-=ny*ov; b.x+=nx*ov; b.y+=ny*ov;
+        const dvn=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+        if(dvn<0){a.vx+=dvn*nx*0.85;a.vy+=dvn*ny*0.85;b.vx-=dvn*nx*0.85;b.vy-=dvn*ny*0.85;}
+      }
+    }
+  }
+  for(const p of particles){
+    const px=CX+p.x*R, py=CY+p.y*R, pr=PR*R;
+    const hue=15+p.hue+tf*30, lit=55+tf*20;
+    const g=ctx.createRadialGradient(px-pr*0.3,py-pr*0.3,0,px,py,pr);
+    g.addColorStop(0,'hsla('+hue+',90%,'+(lit+15)+'%,0.95)');
+    g.addColorStop(0.6,'hsla('+hue+',85%,'+lit+'%,0.85)');
+    g.addColorStop(1,'hsla('+hue+',80%,'+(lit-15)+'%,0.3)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(px,py,pr,0,Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+
+  /* anel */
+  ctx.strokeStyle='#607888'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.arc(CX,CY,R,0,Math.PI*2); ctx.stroke();
+  ctx.strokeStyle='#9bbdd0'; ctx.lineWidth=1.2;
+  ctx.beginPath(); ctx.arc(CX,CY,R+1.5,0,Math.PI*2); ctx.stroke();
+  ctx.strokeStyle='rgba(180,230,255,0.22)'; ctx.lineWidth=2;
+  ctx.beginPath(); ctx.arc(CX,CY,R-3,-0.7,0.4); ctx.stroke();
+}
+
+(function animLoop(){
+  Object.values(canvData).forEach(drawLens);
+  requestAnimationFrame(animLoop);
+})();
+
+window.addEventListener('resize',()=>{
+  Object.values(canvData).forEach(d=>{
+    if(resizeCanvas(d.canvas)) d.particles=mkParticles();
+  });
+});
+
+buildGrid();
+</script>
+</body>
+</html>

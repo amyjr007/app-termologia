@@ -1,0 +1,1252 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Equilíbrio Térmico</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #FBF6EE;
+    font-family: 'Segoe UI', Tahoma, sans-serif;
+    user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+  #scene { position: fixed; inset: 0; }
+
+  /* ── HUD — termômetros digitais nas laterais ── */
+  .hud {
+    position: fixed; left: 0; right: 0; top: 57%;
+    transform: translateY(-50%);
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 0 10px; gap: 8px; pointer-events: none; z-index: 10;
+  }
+  .panel {
+    background: rgba(31,24,16,0.82);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 12px; padding: 6px 10px;
+    color: #e8edff; box-shadow: 0 4px 16px rgba(0,0,0,0.16); min-width: 77px;
+  }
+  .panel .label { font-size: 9px; text-transform: uppercase; letter-spacing: 1.4px; opacity: 0.7; margin-bottom: 3px; }
+  .panel .value { font-family: 'Consolas','Courier New',monospace; font-size: 15px; font-weight: 700; text-shadow: 0 0 10px currentColor; }
+  .panel.hot  .value { color: #ff7a55; }
+  .panel.cold .value { color: #5fb3ff; }
+  .panel.equilibrium .value { color: #ffd66e; }
+
+
+  .help {
+    position: fixed; left: 12px; bottom: 16px;
+    color: rgba(31,24,16,0.40); font-size: 10px;
+    z-index: 10; pointer-events: none; letter-spacing: 0.5px;
+  }
+
+  /* ── Label energia fluindo (acima do vidro, centro) ── */
+  #flow-label {
+    position: fixed; left: 50%; top: 10px; transform: translateX(-50%);
+    background: rgba(80,30,10,0.88);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,140,60,0.5);
+    border-radius: 10px; padding: 9px 14px;
+    color: #ffd0b0; font-size: 11px; font-weight: 700; letter-spacing: 0.10em;
+    white-space: nowrap; z-index: 10; pointer-events: none; opacity: 0;
+    box-shadow: 0 0 24px rgba(255,140,60,0.30); transition: opacity 0.4s ease;
+  }
+  #flow-label.visible { opacity: 1; }
+
+  /* ── Achievement flash ── */
+  #achieve-flash { position: fixed; inset: 0; pointer-events: none; z-index: 30; opacity: 0; }
+  #achieve-flash.burst { animation: achieve-burst 1.4s ease-out forwards; }
+  @keyframes achieve-burst {
+    0%   { opacity: 0.60; background: radial-gradient(ellipse at center, rgba(255,220,80,0.92) 0%, rgba(255,180,40,0.50) 40%, transparent 72%); }
+    40%  { opacity: 0.28; background: radial-gradient(ellipse at center, rgba(255,240,160,0.60) 0%, rgba(255,200,60,0.20) 50%, transparent 80%); }
+    100% { opacity: 0; background: transparent; }
+  }
+
+  /* ── Flip card (centro) ── */
+  .eq-card-wrap {
+    position: fixed; left: 50%; top: 50%;
+    transform: translate(-50%, calc(-50% + 18px + 140px));
+    z-index: 25; opacity: 0; pointer-events: none;
+    transition: opacity 0.5s ease, transform 0.5s ease;
+  }
+  .eq-card-wrap.visible { opacity: 1; pointer-events: auto; transform: translate(-50%, calc(-50% + 140px)); }
+  .eq-card {
+    width: 240px; height: 126px; position: relative; cursor: pointer;
+  }
+  .eq-card-front, .eq-card-back {
+    position: absolute; inset: 0; border-radius: 18px;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; padding: 16px 18px; gap: 6px;
+    transition: opacity 0.45s ease;
+  }
+  .eq-card-front {
+    background: rgba(31,24,16,0.92);
+    border: 1px solid rgba(255,214,110,0.55);
+    box-shadow: 0 0 32px rgba(255,214,80,0.38), 0 6px 24px rgba(0,0,0,0.28);
+    opacity: 1;
+  }
+  .eq-card-icon { font-size: 22px; line-height: 1; }
+  .eq-card-title {
+    font-family: 'Consolas','Courier New',monospace;
+    font-size: 12px; font-weight: 700; letter-spacing: 0.12em;
+    text-transform: uppercase; color: #ffd66e; text-shadow: 0 0 10px rgba(255,214,80,0.6);
+  }
+  .eq-card-hint { font-size: 10px; color: rgba(232,237,255,0.45); margin-top: 2px; }
+  .eq-card-back {
+    background: rgba(31,24,16,0.94);
+    border: 1px solid rgba(255,214,110,0.35);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.28);
+    text-align: center; opacity: 0; pointer-events: none;
+  }
+  .eq-card.flipped .eq-card-front { opacity: 0; pointer-events: none; }
+  .eq-card.flipped .eq-card-back  { opacity: 1; pointer-events: auto; }
+  .eq-def { font-size: 11.5px; color: #dde4ff; line-height: 1.55; }
+
+  /* ── Botão Pergunta (direita) ── */
+  @keyframes pergunta-pulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(255,80,80,0.7), 0 4px 16px rgba(0,0,0,0.2); transform: translateY(-50%) scale(1); }
+    50%      { box-shadow: 0 0 0 12px rgba(255,80,80,0), 0 4px 20px rgba(0,0,0,0.3); transform: translateY(-50%) scale(1.07); }
+  }
+  #pergunta-btn {
+    position: fixed; right: 12px; top: 41%; transform: translateY(-50%);
+    background: linear-gradient(135deg,#c0392b,#e74c3c);
+    border: none; border-radius: 12px; padding: 13px 17px;
+    color: #fff; font-size: 13px; font-weight: 700; letter-spacing: 0.08em;
+    cursor: pointer; z-index: 26; white-space: nowrap;
+    opacity: 0; pointer-events: none; transition: opacity 0.4s ease;
+  }
+  #pergunta-btn.visible { opacity: 1; pointer-events: auto; animation: pergunta-pulse 1.5s ease-in-out infinite; }
+  #pergunta-btn:active { transform: translateY(-50%) scale(0.94) !important; animation: none !important; }
+
+
+  /* ── Painel de pergunta ── */
+  #question-panel {
+    position: fixed; inset: 0;
+    background: rgba(15,8,3,0.78);
+    backdrop-filter: blur(7px); -webkit-backdrop-filter: blur(7px);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; z-index: 50; padding: 28px;
+    opacity: 0; pointer-events: none; transition: opacity 0.4s ease;
+  }
+  #question-panel.visible { opacity: 1; pointer-events: auto; }
+  #question-text {
+    font-size: clamp(14px,2.2vw,18px); color: #f0e8dc;
+    text-align: justify; line-height: 1.55; max-width: 520px; font-weight: 500;
+  }
+  .q-temps { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+  .q-temp-chip {
+    padding: 6px 14px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; letter-spacing: 0.04em; border: 1px solid;
+  }
+  .q-temp-chip.hot  { background: rgba(200,50,20,0.25); border-color: rgba(255,120,80,0.55); color: #ffb8a0; }
+  .q-temp-chip.cold { background: rgba(20,80,160,0.25); border-color: rgba(80,160,255,0.45); color: #a8d4ff; }
+  .answers-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+  .answer-card {
+    background: rgba(40,28,16,0.92); border: 1.5px solid rgba(255,255,255,0.12);
+    border-radius: 16px; padding: 18px 26px;
+    color: #e8edff; font-size: 14px; font-weight: 600;
+    cursor: pointer; min-width: 120px; text-align: center;
+    transition: border-color 0.2s, transform 0.15s, background 0.2s;
+  }
+  .answer-card:active { transform: scale(0.95); }
+  .answer-card:hover  { border-color: rgba(255,255,255,0.32); background: rgba(60,40,20,0.95); }
+  .answer-card.selected { border-color: #ffd66e; background: rgba(80,50,10,0.95); box-shadow: 0 0 20px rgba(255,214,80,0.3); }
+
+  /* ── Instrução trinca ── */
+  #crack-instruction {
+    position: fixed; left: 50%; top: 14%; transform: translate(-50%, -50%);
+    background: rgba(31,24,16,0.88);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 999px; padding: 10px 22px;
+    color: #f0e8dc; font-size: 13px; z-index: 10; pointer-events: none;
+    text-align: center; white-space: nowrap;
+    opacity: 0; transition: opacity 0.4s ease;
+  }
+  #crack-instruction.visible { opacity: 1; }
+
+  /* ── Tutorial dialogs ── */
+  #tut-overlay {
+    position: fixed; inset: 0; z-index: 80;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent;
+    opacity: 1; transition: opacity 0.3s ease;
+  }
+  #tut-overlay.tut-pass { pointer-events: none; background: transparent; }
+  #tut-overlay.tut-pass .tut-card { pointer-events: auto; }
+  #tut-overlay.tut-gone { opacity: 0; pointer-events: none; }
+  .tut-card {
+    max-width: 300px; width: calc(100% - 48px);
+    background: rgba(22,14,6,0.96);
+    border: 1px solid rgba(255,214,110,0.50);
+    border-radius: 16px; padding: 14px 18px 10px;
+    box-shadow: none;
+    user-select: none; -webkit-tap-highlight-color: transparent;
+    margin-top: 308px;
+    transform: scale(0.93) translateY(10px); opacity: 0;
+    transition: transform 0.42s cubic-bezier(0.34,1.4,0.64,1), opacity 0.3s ease;
+  }
+  .tut-card.tut-in  { transform: scale(1) translateY(0); opacity: 1; }
+  .tut-card.tut-out { transform: scale(0.91) translateY(14px); opacity: 0; }
+  .tut-body {
+    font-size: clamp(14px,1.9vw,17px); color: #ede4d8;
+    line-height: 1.60; font-family: 'Segoe UI',Tahoma,sans-serif; margin-bottom: 10px;
+    text-align: justify;
+  }
+  .tut-footer {
+    display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+    padding-top: 14px;
+  }
+  .tut-hint-text {
+    flex: 1; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
+    color: rgba(255,214,110,0.65); display: none;
+    animation: tut-blink 1.8s ease-in-out infinite;
+  }
+  .tut-btn {
+    border: none; border-radius: 10px; padding: 8px 16px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.10em; text-transform: uppercase;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.2s, transform 0.12s;
+  }
+  .tut-btn:active { transform: scale(0.91); }
+  #tut-prev {
+    background: rgba(255,255,255,0.08); color: rgba(255,214,110,0.65);
+    border: 1px solid rgba(255,214,110,0.25); visibility: hidden;
+    font-size: 9px; padding: 5px 10px;
+  }
+  #tut-next {
+    background: rgba(255,214,110,0.18); color: #ffd66e;
+    border: 1px solid rgba(255,214,110,0.50);
+    animation: tut-blink 1.8s ease-in-out infinite;
+  }
+  @keyframes tut-blink { 0%,100%{opacity:0.38;} 50%{opacity:1;} }
+
+  /* ── Resultado ── */
+  #result-panel {
+    position: fixed; left: 50%; bottom: 0;
+    transform: translateX(-50%) translateY(24px);
+    max-width: 440px; width: calc(100% - 40px);
+    background: rgba(18,10,4,0.92);
+    border-radius: 16px; padding: 14px 20px 16px;
+    color: #e8edff; z-index: 50; pointer-events: none;
+    opacity: 0; transition: opacity 0.5s ease, transform 0.5s ease;
+    text-align: center;
+  }
+  #result-panel.visible { opacity: 1; pointer-events: auto; transform: translateX(-50%) translateY(0); }
+  #result-panel.correct { border: 1px solid rgba(74,222,128,0.5); box-shadow: 0 0 30px rgba(74,222,128,0.18); }
+  #result-panel.wrong   { border: 1px solid rgba(255,214,80,0.45); box-shadow: 0 0 30px rgba(255,180,40,0.14); }
+  #result-icon { font-size: 22px; margin-bottom: 4px; }
+  #result-text { font-size: 13px; line-height: 1.65; color: #dde4ff; text-align: justify; }
+  #btn-refazer {
+    display: inline-block; margin-top: 16px;
+    background: rgba(255,214,110,0.15); color: #ffd66e;
+    border: 1px solid rgba(255,214,110,0.40); border-radius: 10px;
+    padding: 9px 22px; font-size: 11px; font-weight: 700;
+    letter-spacing: 0.12em; text-transform: uppercase;
+    cursor: pointer; -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s, background 0.2s;
+  }
+  #btn-refazer:active { transform: scale(0.91); background: rgba(255,214,110,0.28); }
+
+  /* ── Diálogo fase 2: resfriamento ambiental ── */
+  #phase2-dialog {
+    position: fixed; left: 50%; bottom: 90px;
+    transform: translateX(-50%);
+    max-width: 300px; width: calc(100% - 56px);
+    background: rgba(22,14,6,0.92);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 14px; padding: 12px 18px;
+    color: #e8edff; font-size: 12px; line-height: 1.65;
+    text-align: center; z-index: 20; pointer-events: none;
+    opacity: 0; transition: opacity 0.45s ease;
+  }
+  #phase2-dialog.visible { opacity: 1; }
+</style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="achieve-flash"></div>
+
+  <!-- Diálogo fase 2 — aparece ao quebrar o vidro, some no equilíbrio com o ambiente -->
+  <div id="phase2-dialog">
+    Enquanto troca calor com o ambiente você pode separar os blocos. Não faz diferença.
+  </div>
+
+  <div class="hud">
+    <div class="panel hot" id="panel-a">
+      <div class="label">Bloco A</div>
+      <div class="value" id="tempA">80.0°C</div>
+    </div>
+    <div class="panel cold" id="panel-b">
+      <div class="label">Bloco B</div>
+      <div class="value" id="tempB">20.0°C</div>
+    </div>
+  </div>
+
+<div id="flow-label">Energia fluindo = calor</div>
+
+  <!-- Flip card — direita -->
+  <div class="eq-card-wrap" id="eq-card-wrap">
+    <div class="eq-card" id="eq-card-inner">
+      <div class="eq-card-front">
+        <div class="eq-card-icon">⚖</div>
+        <div class="eq-card-title">Equilíbrio Térmico</div>
+        <div class="eq-card-hint">toque para saber mais</div>
+      </div>
+      <div class="eq-card-back">
+        <p class="eq-def">Perceba que a transferência de calor pára quando ambos os corpos atingem a mesma temperatura. É isso que chamamos de "equilíbrio térmico".</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Botão Pergunta — esquerda -->
+  <button id="pergunta-btn">❓ Pergunta</button>
+
+  <!-- Painel de pergunta -->
+  <div id="question-panel">
+    <p id="question-text">E se a gente quebrasse o vidro e deixasse os blocos expostos à temperatura ambiente (em torno de 28 °C), o que aconteceria com a temperatura dos blocos que agora está a 50 °C?</p>
+    <div class="q-temps">
+      <span class="q-temp-chip hot">Blocos: 50 °C</span>
+      <span class="q-temp-chip cold">Temperatura ambiente: 28 °C</span>
+    </div>
+    <div class="answers-row">
+      <div class="answer-card" data-answer="unchanged"><b>A)</b> Não mudaria</div>
+      <div class="answer-card" data-answer="increase"><b>B)</b> Aumentaria</div>
+      <div class="answer-card" data-answer="decrease"><b>C)</b> Diminuiria</div>
+    </div>
+  </div>
+
+  <!-- Instrução trinca -->
+  <div id="crack-instruction">Toque no vidro pra quebrar</div>
+
+  <!-- Resultado -->
+  <div id="result-panel">
+    <div id="result-icon"></div>
+    <p id="result-text"></p>
+    <button id="btn-refazer">↺ Refazer experimento</button>
+  </div>
+
+<div id="tut-overlay">
+  <div class="tut-card" id="tut-card">
+    <p class="tut-body" id="tut-body"></p>
+    <div class="tut-footer">
+      <span class="tut-hint-text" id="tut-hint-text">encoste os blocos</span>
+      <button class="tut-btn" id="tut-prev">← Anterior</button>
+      <button class="tut-btn" id="tut-next">Avançar</button>
+    </div>
+  </div>
+</div>
+
+<script src="three.min.js"></script>
+<script>
+(function(){
+  'use strict';
+
+var INITIAL_TEMP_A       = 80;
+  var INITIAL_TEMP_B       = 20;
+  var AMBIENT_TEMP         = 28;
+  var TEMP_MIN             = 0;
+  var TEMP_MAX             = 100;
+  var TRANSFER_RATE        = 0.45;
+  var AMBIENT_RATE         = 0.35;
+  var EQUILIBRIUM_THRESHOLD = 0.4;
+  var BLOCK_SIZE           = 1.5;
+  var GLASS                = { w: 8, h: 4.2, d: 5 };
+  var BURST_TOTAL_DURATION = 2.2;
+
+  var tempA            = INITIAL_TEMP_A;
+  var tempB            = INITIAL_TEMP_B;
+  var equilibriumReached = false;
+  var transferFrozen   = false;
+  var glassPhase2      = false;
+  var glassPhase2Done  = false;
+  var glassBreaking    = false;
+  var glassBreakTime   = 0;
+  var crackCount       = 0;
+  var selectedAnswer   = null;
+  var dragging         = null;
+  var vibrationAccum   = 0;
+  var ambientVibAccum  = 0;
+  var wasTouching      = false;
+  var burstRings       = [];
+  var burstTimer       = null;
+  var glassPieces      = [];
+  var ambientSpawnAccum = 0;
+
+  // ── SCENE ──
+  var canvas = document.getElementById('scene');
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0xFBF6EE, 1);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+  var scene = new THREE.Scene();
+  scene.fog = null;
+
+  var camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+  camera.position.set(0, 13.5, 28.0);
+  camera.lookAt(0, -1.5, 0);
+  camera.zoom = 1.15;
+  camera.updateProjectionMatrix();
+
+  // ── LIGHTING ──
+  scene.add(new THREE.AmbientLight(0xc8b090, 0.82));
+  var keyLight = new THREE.DirectionalLight(0xfff4e0, 0.85);
+  keyLight.position.set(6, 12, 8);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.width = 1024; keyLight.shadow.mapSize.height = 1024;
+  keyLight.shadow.camera.left = -10; keyLight.shadow.camera.right = 10;
+  keyLight.shadow.camera.top  =  10; keyLight.shadow.camera.bottom = -10;
+  keyLight.shadow.bias = -0.0005;
+  scene.add(keyLight);
+  var rimLight = new THREE.DirectionalLight(0xaabbdd, 0.35);
+  rimLight.position.set(-6, 4, -5);
+  scene.add(rimLight);
+
+  // ── TABLE ──
+  var tableGroup = new THREE.Group();
+  var tTop = new THREE.Mesh(
+    new THREE.BoxGeometry(13, 0.35, 8.5),
+    new THREE.MeshStandardMaterial({ color: 0x6a4226, roughness: 0.85, metalness: 0.05 })
+  );
+  tTop.position.y = -0.175; tTop.receiveShadow = true; tableGroup.add(tTop);
+  var tEdge = new THREE.Mesh(
+    new THREE.BoxGeometry(13.05, 0.06, 8.55),
+    new THREE.MeshStandardMaterial({ color: 0x8a5a36, roughness: 0.6 })
+  );
+  tEdge.position.y = 0.005; tableGroup.add(tEdge);
+  function addLeg(x, z) {
+    var leg = new THREE.Mesh(
+      new THREE.BoxGeometry(0.4, 4, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0x4a2d18, roughness: 0.9 })
+    );
+    leg.position.set(x, -2.2, z); leg.castShadow = true; tableGroup.add(leg);
+  }
+  addLeg(-6,-3.7); addLeg(6,-3.7); addLeg(-6,3.7); addLeg(6,3.7);
+  scene.add(tableGroup);
+
+  // ── GLASS ──
+  var glassGroup = new THREE.Group();
+  glassGroup.position.y = 0.02;
+  var glassMeshes = [];
+
+  function makeGlassFace(w, h, x, y, z, rx, ry, rz, vel) {
+    var m = new THREE.MeshPhysicalMaterial({
+      color: 0x2244aa, transparent: true, opacity: 0.38,
+      roughness: 0.04, metalness: 0, side: THREE.DoubleSide, depthWrite: false
+    });
+    var mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+    mesh.position.set(x, y, z); mesh.rotation.set(rx, ry, rz);
+    mesh.userData.vel = vel;
+    return mesh;
+  }
+  var gfBottom = makeGlassFace(GLASS.w,GLASS.d, 0,0.005,0,           -Math.PI/2,0,0, new THREE.Vector3(0,-1,0));
+  var gfTop    = makeGlassFace(GLASS.w,GLASS.d, 0,GLASS.h,0,          -Math.PI/2,0,0, new THREE.Vector3(0,1,0));
+  var gfFront  = makeGlassFace(GLASS.w,GLASS.h, 0,GLASS.h/2,GLASS.d/2,  0,0,0,        new THREE.Vector3(0,0,1));
+  var gfBack   = makeGlassFace(GLASS.w,GLASS.h, 0,GLASS.h/2,-GLASS.d/2, 0,0,0,        new THREE.Vector3(0,0,-1));
+  var gfLeft   = makeGlassFace(GLASS.d,GLASS.h,-GLASS.w/2,GLASS.h/2,0, 0,Math.PI/2,0, new THREE.Vector3(-1,0,0));
+  var gfRight  = makeGlassFace(GLASS.d,GLASS.h, GLASS.w/2,GLASS.h/2,0, 0,Math.PI/2,0, new THREE.Vector3(1,0,0));
+  [gfBottom,gfTop,gfFront,gfBack].forEach(function(f){
+    glassGroup.add(f); glassMeshes.push(f);
+  });
+  gfLeft.visible = false; glassGroup.add(gfLeft);
+  gfRight.visible = false; glassGroup.add(gfRight);
+  var _hw = GLASS.w/2, _hh = GLASS.h/2, _hd = GLASS.d/2;
+  var openEdgePts = [
+    new THREE.Vector3(-_hw,-_hh, _hd), new THREE.Vector3( _hw,-_hh, _hd),
+    new THREE.Vector3( _hw,-_hh, _hd), new THREE.Vector3( _hw, _hh, _hd),
+    new THREE.Vector3( _hw, _hh, _hd), new THREE.Vector3(-_hw, _hh, _hd),
+    new THREE.Vector3(-_hw, _hh, _hd), new THREE.Vector3(-_hw,-_hh, _hd),
+    new THREE.Vector3(-_hw,-_hh,-_hd), new THREE.Vector3( _hw,-_hh,-_hd),
+    new THREE.Vector3( _hw,-_hh,-_hd), new THREE.Vector3( _hw, _hh,-_hd),
+    new THREE.Vector3( _hw, _hh,-_hd), new THREE.Vector3(-_hw, _hh,-_hd),
+    new THREE.Vector3(-_hw, _hh,-_hd), new THREE.Vector3(-_hw,-_hh,-_hd)
+  ];
+  var glassEdges = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints(openEdgePts),
+    new THREE.LineBasicMaterial({ color: 0x3355cc, transparent: true, opacity: 0.85 })
+  );
+  glassEdges.position.y = GLASS.h / 2; glassGroup.add(glassEdges);
+
+  function makeTextLabel(text, w, h, fontSize) {
+    var c = document.createElement('canvas'); c.width = 1024; c.height = 256;
+    var ctx = c.getContext('2d');
+    ctx.clearRect(0,0,c.width,c.height);
+    ctx.font = 'bold '+fontSize+'px "Segoe UI",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#4466cc'; ctx.shadowBlur = 14; ctx.fillStyle = '#ffffff';
+    ctx.fillText(text, c.width/2, c.height/2);
+    ctx.shadowBlur = 0; ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(80,120,220,0.9)';
+    ctx.strokeText(text, c.width/2, c.height/2);
+    var tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+    return new THREE.Mesh(
+      new THREE.PlaneGeometry(w,h),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.90 })
+    );
+  }
+  var glassLabel = makeTextLabel('HERMETICAMENTE FECHADO', 5, 1.1, 56);
+  glassLabel.position.set(0, GLASS.h + 0.45, GLASS.d/2 + 0.012);
+  glassGroup.add(glassLabel);
+  scene.add(glassGroup);
+
+  // ── CRACK LINES ──
+  var crackGroups = [];
+  var CZ = GLASS.d/2 + 0.04;
+  function makeCrackLine(pts) {
+    var verts = pts.map(function(p){ return new THREE.Vector3(p[0],p[1],p[2]); });
+    return new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(verts),
+      new THREE.LineBasicMaterial({ color: 0xddeeff, transparent: true, opacity: 0.9 })
+    );
+  }
+  var crackDefs = [
+    [ [[-0.4,4.0,CZ],[0.3,3.1,CZ],[-0.2,2.2,CZ],[0.5,1.3,CZ],[0.2,0.4,CZ]], [[-0.2,2.2,CZ],[-1.1,1.5,CZ],[-1.8,0.8,CZ]] ],
+    [ [[-3.2,3.8,CZ],[-2.0,3.0,CZ],[-0.6,2.0,CZ],[0.9,1.1,CZ],[2.2,0.2,CZ]], [[0.9,1.1,CZ],[1.6,2.1,CZ],[2.4,2.8,CZ]] ],
+    [ [[0.1,2.1,CZ],[1.8,3.2,CZ],[3.0,4.0,CZ]], [[0.1,2.1,CZ],[2.2,1.3,CZ],[3.8,0.5,CZ]], [[0.1,2.1,CZ],[-2.0,1.6,CZ],[-3.8,0.9,CZ]], [[0.1,2.1,CZ],[-0.8,3.5,CZ]] ]
+  ];
+  crackDefs.forEach(function(def){
+    var g = new THREE.Group();
+    def.forEach(function(pts){ g.add(makeCrackLine(pts)); });
+    g.visible = false; scene.add(g); crackGroups.push(g);
+  });
+
+  // ── THERMOMETERS ──
+  function createThermometer() {
+    var group = new THREE.Group();
+    var plate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45,1.95,0.06),
+      new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.65, metalness: 0.05 })
+    );
+    plate.position.y = 1.0; plate.castShadow = true; group.add(plate);
+    for (var i = 0; i <= 10; i++) {
+      var isM = i%5===0;
+      var tick = new THREE.Mesh(
+        new THREE.BoxGeometry(isM?0.16:0.09, 0.02, 0.012),
+        new THREE.MeshBasicMaterial({ color: isM?0x1a1a1a:0x555555 })
+      );
+      tick.position.set(0.18, 0.28+i*0.14, 0.04); group.add(tick);
+    }
+    var bulbMat = new THREE.MeshStandardMaterial({
+      color: 0xdc1e1e, emissive: 0xff2a2a, emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.1
+    });
+    var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.14,24,24), bulbMat);
+    bulb.position.set(0,0.14,0.09); bulb.castShadow = true; group.add(bulb);
+    var tube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.075,0.075,1.7,20),
+      new THREE.MeshPhysicalMaterial({ color:0xffffff, transparent:true, opacity:0.22, roughness:0.05, metalness:0, depthWrite:false })
+    );
+    tube.position.set(0,1.05,0.09); group.add(tube);
+    var colMaxH = 1.5;
+    var colGeo = new THREE.CylinderGeometry(0.055,0.055,colMaxH,16);
+    colGeo.translate(0, colMaxH/2, 0);
+    var colMat = new THREE.MeshStandardMaterial({
+      color: 0xff1818, emissive: 0xff0000, emissiveIntensity: 0.55, roughness: 0.18, metalness: 0.05
+    });
+    var column = new THREE.Mesh(colGeo, colMat);
+    column.position.set(0,0.24,0.09); group.add(column);
+    return { group:group, column:column, bulb:bulb };
+  }
+  function updateThermometer(th, temp) {
+    var t = Math.max(TEMP_MIN, Math.min(TEMP_MAX, temp)) / TEMP_MAX;
+    th.column.scale.y = Math.max(0.02, t);
+    var s = 1.0 + 0.05*t; th.bulb.scale.set(s,s,s);
+  }
+
+  // ── BLOCKS ──
+  function createBlock(color, lbl, accent) {
+    var group = new THREE.Group();
+    var blockGeo = new THREE.BoxGeometry(BLOCK_SIZE,BLOCK_SIZE,BLOCK_SIZE);
+    var blockMat = new THREE.MeshStandardMaterial({
+      color:color, roughness:0.45, metalness:0.35, emissive:accent, emissiveIntensity:0.12
+    });
+    var block = new THREE.Mesh(blockGeo, blockMat);
+    block.castShadow = true; block.receiveShadow = true; group.add(block);
+    group.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(blockGeo),
+      new THREE.LineBasicMaterial({ color:accent, transparent:true, opacity:0.7 })
+    ));
+    var lc = document.createElement('canvas'); lc.width=256; lc.height=256;
+    var lctx = lc.getContext('2d');
+    lctx.clearRect(0,0,256,256);
+    lctx.font='bold 200px "Segoe UI",sans-serif';
+    lctx.textAlign='center'; lctx.textBaseline='middle';
+    lctx.shadowColor='#000'; lctx.shadowBlur=12;
+    lctx.fillStyle='#fff'; lctx.fillText(lbl,128,132);
+    lctx.shadowBlur=0; lctx.lineWidth=6;
+    lctx.strokeStyle='rgba(0,0,0,0.6)'; lctx.strokeText(lbl,128,132);
+    var letter = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.9,0.9),
+      new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(lc), transparent:true, depthWrite:false })
+    );
+    letter.position.z = BLOCK_SIZE/2+0.005; group.add(letter);
+    group.position.y = BLOCK_SIZE/2;
+    return { group:group, block:block };
+  }
+  var blockA = createBlock(0xc23018,'A',0xff7a3a);
+  blockA.group.position.set(-2.0, BLOCK_SIZE/2, 0); scene.add(blockA.group);
+  var blockB = createBlock(0x1e5fc4,'B',0x6fb3ff);
+  blockB.group.position.set( 2.0, BLOCK_SIZE/2, 0); scene.add(blockB.group);
+  // termômetros de coluna — em cima dos blocos (posição atualizada no animate)
+  var thermoA = createThermometer();
+  thermoA.group.scale.setScalar(0.8);
+  thermoA.group.position.set(blockA.group.position.x, BLOCK_SIZE, blockA.group.position.z);
+  scene.add(thermoA.group);
+
+  var thermoB = createThermometer();
+  thermoB.group.scale.setScalar(0.8);
+  thermoB.group.position.set(blockB.group.position.x, BLOCK_SIZE, blockB.group.position.z);
+  scene.add(thermoB.group);
+
+  updateThermometer(thermoA, tempA);
+  updateThermometer(thermoB, tempB);
+
+  // ── PARTICLES ──
+  var particles=[], particlePool=[];
+  var MAX_PARTICLES = 32;
+  function makeParticleTex() {
+    var c = document.createElement('canvas'); c.width=128; c.height=128;
+    var ctx = c.getContext('2d');
+    var g = ctx.createRadialGradient(64,64,0,64,64,64);
+    g.addColorStop(0,'rgba(255,240,180,1)'); g.addColorStop(0.3,'rgba(255,160,60,0.85)');
+    g.addColorStop(0.7,'rgba(220,80,30,0.3)'); g.addColorStop(1,'rgba(120,30,10,0)');
+    ctx.fillStyle=g; ctx.fillRect(0,0,128,128);
+    return new THREE.CanvasTexture(c);
+  }
+  var particleTex = makeParticleTex();
+  function mkSprite() {
+    return new THREE.Sprite(new THREE.SpriteMaterial({
+      map:particleTex, color:0xffffff, transparent:true,
+      blending:THREE.AdditiveBlending, depthWrite:false, opacity:1
+    }));
+  }
+  function spawnParticle() {
+    if (particles.length >= MAX_PARTICLES || transferFrozen) return;
+    var hot  = tempA > tempB ? blockA : blockB;
+    var cold = tempA > tempB ? blockB : blockA;
+    var j=0.55;
+    var s = hot.group.position.clone();
+    s.x+=(Math.random()-0.5)*j; s.z+=(Math.random()-0.5)*j; s.y=BLOCK_SIZE*0.6+Math.random()*0.4;
+    var e = cold.group.position.clone();
+    e.x+=(Math.random()-0.5)*j; e.z+=(Math.random()-0.5)*j; e.y=BLOCK_SIZE*0.6+Math.random()*0.4;
+    var p = particlePool.pop() || mkSprite();
+    p.position.copy(s);
+    p.userData = { start:s, end:e, t:0, duration:0.9+Math.random()*0.7, arcH:0.7+Math.random()*0.5, sc:0.35+Math.random()*0.4 };
+    p.material.opacity=0;
+    var hot2=Math.min(1,Math.abs(tempA-tempB)/60);
+    p.material.color.setRGB(1,0.6+0.3*(1-hot2),0.3+0.4*(1-hot2));
+    p.visible=true; scene.add(p); particles.push(p);
+  }
+  function spawnAmbientParticle(blk) {
+    if (particles.length >= MAX_PARTICLES) return;
+    var s = blk.group.position.clone();
+    s.x+=(Math.random()-0.5)*1.2; s.z+=(Math.random()-0.5)*1.2; s.y=BLOCK_SIZE*0.6+Math.random()*0.4;
+    var e = s.clone();
+    e.x+=(Math.random()-0.5)*2; e.y+=1.5+Math.random()*1.0; e.z+=(Math.random()-0.5)*2;
+    var p = particlePool.pop() || mkSprite();
+    p.position.copy(s);
+    p.userData = { start:s, end:e, t:0, duration:1.2+Math.random()*0.8, arcH:0, sc:0.22+Math.random()*0.25 };
+    p.material.opacity=0; p.material.color.setRGB(0.55,0.75,1.0);
+    p.visible=true; scene.add(p); particles.push(p);
+  }
+  function updateParticles(dt) {
+    for (var i=particles.length-1;i>=0;i--) {
+      var p=particles[i]; p.userData.t+=dt;
+      var u=p.userData.t/p.userData.duration;
+      if (u>=1) { scene.remove(p); particles.splice(i,1); particlePool.push(p); continue; }
+      var pos=new THREE.Vector3().lerpVectors(p.userData.start,p.userData.end,u);
+      pos.y+=Math.sin(u*Math.PI)*p.userData.arcH;
+      pos.x+=Math.sin(p.userData.t*8+p.userData.duration)*0.03;
+      pos.z+=Math.cos(p.userData.t*7+p.userData.duration)*0.03;
+      p.position.copy(pos);
+      var fade=Math.sin(u*Math.PI); p.material.opacity=fade*0.95;
+      var sc=p.userData.sc*(0.6+fade*0.6); p.scale.set(sc,sc,sc);
+    }
+  }
+
+  // ── RIPPLES ──
+  var contactRipples=[];
+  function spawnContactRipple() {
+    var ring=new THREE.Mesh(
+      new THREE.RingGeometry(0.1,0.18,32),
+      new THREE.MeshBasicMaterial({ color:0xffaa44, transparent:true, opacity:0.9,
+        blending:THREE.AdditiveBlending, side:THREE.DoubleSide, depthWrite:false })
+    );
+    ring.rotation.x=-Math.PI/2;
+    ring.position.set(
+      (blockA.group.position.x+blockB.group.position.x)/2,
+      BLOCK_SIZE+0.05,
+      (blockA.group.position.z+blockB.group.position.z)/2
+    );
+    ring.userData={t:0,duration:1.2}; scene.add(ring); contactRipples.push(ring);
+  }
+  function updateRipples(dt) {
+    for (var i=contactRipples.length-1;i>=0;i--) {
+      var r=contactRipples[i]; r.userData.t+=dt;
+      var u=r.userData.t/r.userData.duration;
+      if (u>=1) { scene.remove(r); contactRipples.splice(i,1); continue; }
+      var s=0.5+u*4.5; r.scale.set(s,s,s); r.material.opacity=(1-u)*0.85;
+    }
+  }
+
+  // ── BURST ──
+  function spawnAchievementBurst() {
+    var midX=(blockA.group.position.x+blockB.group.position.x)/2;
+    var midZ=(blockA.group.position.z+blockB.group.position.z)/2;
+    var delays=[0,0.12,0.26,0.42];
+    delays.forEach(function(delay){
+      var ring=new THREE.Mesh(
+        new THREE.RingGeometry(0.05,0.14,40),
+        new THREE.MeshBasicMaterial({ color:0xffd555, transparent:true, opacity:0,
+          blending:THREE.AdditiveBlending, side:THREE.DoubleSide, depthWrite:false })
+      );
+      ring.rotation.x=-Math.PI/2;
+      ring.position.set(midX, BLOCK_SIZE*0.9, midZ);
+      ring.userData={t:-delay, duration:1.6, maxScale:9+delay*4};
+      scene.add(ring); burstRings.push(ring);
+    });
+    var flash=document.getElementById('achieve-flash');
+    flash.classList.remove('burst'); void flash.offsetWidth; flash.classList.add('burst');
+    if (navigator.vibrate) navigator.vibrate([60,40,120,40,60]);
+    if (burstTimer) clearTimeout(burstTimer);
+    burstTimer = setTimeout(showEqCard, BURST_TOTAL_DURATION * 1000);
+  }
+  function updateBurstRings(dt) {
+    for (var i=burstRings.length-1;i>=0;i--) {
+      var r=burstRings[i]; r.userData.t+=dt;
+      if (r.userData.t<0) { r.material.opacity=0; continue; }
+      var u=r.userData.t/r.userData.duration;
+      if (u>=1) { scene.remove(r); burstRings.splice(i,1); continue; }
+      var s=0.3+u*r.userData.maxScale; r.scale.set(s,s,s);
+      r.material.opacity = u<0.2 ? (u/0.2)*0.9 : (1-(u-0.2)/0.8)*0.85;
+    }
+  }
+
+  // ── GLASS BREAKING ──
+  function breakGlass() {
+    document.getElementById('eq-card-wrap').classList.remove('visible');
+    glassBreaking = true; glassBreakTime = 0;
+    glassGroup.visible = false;
+    crackGroups.forEach(function(g){ g.visible = false; });
+
+    var COLS = 5, ROWS = 5;
+    glassMeshes.forEach(function(face) {
+      var fw = face.geometry.parameters.width;
+      var fh = face.geometry.parameters.height;
+      var sw = fw / COLS, sh = fh / ROWS;
+      var faceNormal = face.userData.vel.clone().normalize();
+
+      for (var r = 0; r < ROWS; r++) {
+        for (var c = 0; c < COLS; c++) {
+          var geo = new THREE.PlaneGeometry(sw * 0.82, sh * 0.82);
+          var mat = new THREE.MeshPhysicalMaterial({
+            color: 0x2255bb, transparent: true, opacity: 0.52,
+            roughness: 0.04, metalness: 0.08, side: THREE.DoubleSide, depthWrite: false
+          });
+          var shard = new THREE.Mesh(geo, mat);
+          shard.rotation.copy(face.rotation);
+
+          var lx = (c - (COLS - 1) / 2) * sw;
+          var ly = (r - (ROWS - 1) / 2) * sh;
+          var offset = new THREE.Vector3(lx, ly, 0);
+          offset.applyQuaternion(face.quaternion);
+
+          shard.position.set(
+            face.position.x + offset.x,
+            face.position.y + glassGroup.position.y + offset.y,
+            face.position.z + offset.z
+          );
+
+          var speed = 2.0 + Math.random() * 5.0;
+          var spread = 1.6;
+          var vel = faceNormal.clone().multiplyScalar(speed);
+          vel.x += (Math.random() - 0.5) * spread;
+          vel.y += (Math.random() - 0.5) * spread * 0.5 + 1.0;
+          vel.z += (Math.random() - 0.5) * spread;
+
+          var angVel = new THREE.Vector3(
+            (Math.random() - 0.5) * 14,
+            (Math.random() - 0.5) * 14,
+            (Math.random() - 0.5) * 14
+          );
+
+          scene.add(shard);
+          glassPieces.push({ mesh: shard, vel: vel, angVel: angVel });
+        }
+      }
+    });
+
+    if (navigator.vibrate) navigator.vibrate([80, 30, 120, 30, 200]);
+    transferFrozen = false;
+    glassPhase2    = true;
+    document.getElementById('phase2-dialog').classList.add('visible');
+  }
+  function updateGlassPieces(dt) {
+    if (!glassBreaking) return;
+    glassBreakTime += dt;
+    glassPieces.forEach(function(piece) {
+      piece.mesh.position.addScaledVector(piece.vel, dt);
+      piece.vel.y -= 5.5 * dt;
+      piece.mesh.rotation.x += piece.angVel.x * dt;
+      piece.mesh.rotation.y += piece.angVel.y * dt;
+      piece.mesh.rotation.z += piece.angVel.z * dt;
+      piece.mesh.material.opacity = Math.max(0, 0.52 - glassBreakTime * 0.40);
+    });
+    if (glassBreakTime > 1.4) {
+      glassPieces.forEach(function(piece) { scene.remove(piece.mesh); });
+      glassPieces = []; glassBreaking = false;
+    }
+  }
+
+  // ── UI REFS ──
+  var flowLabel = document.getElementById('flow-label');
+  var panelA    = document.getElementById('panel-a');
+  var panelB    = document.getElementById('panel-b');
+
+
+  // ── FLIP CARD FLOW ──
+  function showEqCard() {
+    document.getElementById('eq-card-wrap').classList.add('visible');
+  }
+
+  function doFlipEqCard() {
+    var inner = document.getElementById('eq-card-inner');
+    if (inner.classList.contains('flipped')) return;
+    inner.classList.add('flipped');
+    var front = inner.querySelector('.eq-card-front');
+    var back  = inner.querySelector('.eq-card-back');
+    if (navigator.vibrate) navigator.vibrate(30);
+    // fase 1: comprime o card (simula rotação até 90°)
+    inner.style.transition = 'transform 0.22s ease-in';
+    inner.style.transform  = 'scaleX(0)';
+    setTimeout(function(){
+      // no ponto 90°: troca as faces
+      if (front) { front.style.opacity = '0'; front.style.pointerEvents = 'none'; }
+      if (back)  { back.style.opacity  = '1'; back.style.pointerEvents  = 'auto'; }
+      // fase 2: expande de volta (simula rotação de 90° → 0° mostrando o verso)
+      inner.style.transition = 'transform 0.22s ease-out';
+      inner.style.transform  = 'scaleX(1)';
+      setTimeout(function(){
+        document.getElementById('pergunta-btn').classList.add('visible');
+      }, 400);
+    }, 220);
+  }
+  document.getElementById('eq-card-inner').addEventListener('click', doFlipEqCard);
+  // capture-phase listener — intercepta toques nos elementos HTML antes do canvas
+  document.addEventListener('touchstart', function(e){
+    var t = e.touches[0]; var r;
+
+    // flip card equilíbrio
+    var wrap = document.getElementById('eq-card-wrap');
+    if (wrap.classList.contains('visible')) {
+      r = wrap.getBoundingClientRect();
+      if (t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom) {
+        e.stopPropagation(); doFlipEqCard(); return;
+      }
+    }
+
+    // cards de resposta
+    var qp = document.getElementById('question-panel');
+    if (qp.classList.contains('visible')) {
+      var cards = document.querySelectorAll('.answer-card');
+      for (var i = 0; i < cards.length; i++) {
+        r = cards[i].getBoundingClientRect();
+        if (t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom) {
+          e.stopPropagation(); selectAnswer(cards[i]); return;
+        }
+      }
+    }
+
+    // botão refazer
+    var rp = document.getElementById('result-panel');
+    if (rp.classList.contains('visible')) {
+      r = document.getElementById('btn-refazer').getBoundingClientRect();
+      if (t.clientX >= r.left && t.clientX <= r.right && t.clientY >= r.top && t.clientY <= r.bottom) {
+        e.stopPropagation(); if (navigator.vibrate) navigator.vibrate(25); resetSimulation(); return;
+      }
+    }
+  }, {capture: true, passive: true});
+
+  document.getElementById('pergunta-btn').addEventListener('click', function(){
+    if (navigator.vibrate) navigator.vibrate(25);
+    this.classList.remove('visible');
+    document.getElementById('eq-card-wrap').classList.remove('visible');
+    document.getElementById('question-panel').classList.add('visible');
+  });
+
+  function selectAnswer(card) {
+    if (selectedAnswer) return;
+    if (navigator.vibrate) navigator.vibrate(30);
+    selectedAnswer = card.getAttribute('data-answer');
+    document.querySelectorAll('.answer-card').forEach(function(c){ c.classList.remove('selected'); });
+    card.classList.add('selected');
+    setTimeout(function(){
+      document.getElementById('question-panel').classList.remove('visible');
+      document.getElementById('crack-instruction').classList.add('visible');
+    }, 600);
+  }
+
+  document.querySelectorAll('.answer-card').forEach(function(card){
+    card.addEventListener('click', function(){ selectAnswer(this); });
+  });
+
+  // ── RESULT ──
+  function showResult() {
+    var correct = (selectedAnswer === 'decrease');
+    var panel   = document.getElementById('result-panel');
+    panel.classList.add('visible');
+    panel.classList.add(correct ? 'correct' : 'wrong');
+    document.getElementById('result-icon').style.display = '';
+    document.getElementById('result-icon').textContent = correct ? '🎉' : '😕';
+    document.getElementById('result-text').textContent = correct
+      ? 'Parabéns, você acertou! Os blocos, a 50 °C num sistema isolado, ficaram expostos ao ar a 28 °C ao quebrar o vidro. Como estavam mais quentes que o ambiente, perderam calor para o ar até atingirem 28 °C — um novo equilíbrio térmico com o ambiente.'
+      : 'Que pena, você errou. Ao quebrar o vidro, os blocos (50 °C) ficaram em contato com o ar (28 °C). O calor sempre flui do mais quente para o mais frio: os blocos cederam calor ao ambiente até atingirem a temperatura do ar — 28 °C. A temperatura diminuiu.';
+  }
+
+  // ── RESET ──
+  function resetSimulation() {
+    // state
+    tempA = INITIAL_TEMP_A; tempB = INITIAL_TEMP_B;
+    equilibriumReached = false; transferFrozen = false;
+    glassPhase2 = false; glassPhase2Done = false;
+    glassBreaking = false; glassBreakTime = 0;
+    crackCount = 0; selectedAnswer = null;
+    dragging = null; vibrationAccum = 0;
+    wasTouching = false; ambientSpawnAccum = 0; spawnAccum = 0; ambientVibAccum = 0;
+
+    // limpar partículas, anéis de burst, cacos
+    particles.slice().forEach(function(p){ scene.remove(p); });
+    particles.length = 0;
+    burstRings.slice().forEach(function(r){ scene.remove(r); });
+    burstRings.length = 0;
+    if (burstTimer) { clearTimeout(burstTimer); burstTimer = null; }
+    glassPieces.forEach(function(p){ scene.remove(p.mesh); });
+    glassPieces = [];
+
+    // vidro e rachaduras
+    glassGroup.visible = true;
+    crackGroups.forEach(function(g){ g.visible = false; });
+
+    // blocos
+    blockA.group.position.set(-2.0, BLOCK_SIZE/2, 0);
+    blockB.group.position.set( 2.0, BLOCK_SIZE/2, 0);
+    updateThermometer(thermoA, tempA);
+    updateThermometer(thermoB, tempB);
+
+    // HUD
+    panelA.className = 'panel hot';
+    panelB.className = 'panel cold';
+    document.getElementById('tempA').textContent = tempA.toFixed(1) + '°C';
+    document.getElementById('tempB').textContent = tempB.toFixed(1) + '°C';
+
+    // DOM
+    flowLabel.classList.remove('visible');
+    document.getElementById('achieve-flash').classList.remove('burst');
+    document.getElementById('eq-card-wrap').classList.remove('visible');
+    var _inner = document.getElementById('eq-card-inner');
+    _inner.classList.remove('flipped');
+    _inner.style.transform = ''; _inner.style.transition = '';
+    var _front = _inner.querySelector('.eq-card-front');
+    var _back  = _inner.querySelector('.eq-card-back');
+    if (_front) { _front.style.opacity = ''; _front.style.pointerEvents = ''; }
+    if (_back)  { _back.style.opacity  = ''; _back.style.pointerEvents  = ''; }
+    document.getElementById('pergunta-btn').classList.remove('visible');
+    document.getElementById('question-panel').classList.remove('visible');
+    document.getElementById('crack-instruction').classList.remove('visible');
+    document.getElementById('phase2-dialog').classList.remove('visible');
+    var rp = document.getElementById('result-panel');
+    rp.classList.remove('visible', 'correct', 'wrong');
+    document.getElementById('result-icon').style.display = '';
+    document.querySelectorAll('.answer-card').forEach(function(c){ c.classList.remove('selected'); });
+
+    // tutorial — não repete no refazer
+    tutDone = true;
+    tutOverlayEl.classList.add('tut-gone');
+    tutCardEl.classList.remove('tut-in', 'tut-out');
+  }
+
+  document.getElementById('btn-refazer').addEventListener('click', resetSimulation);
+  document.getElementById('btn-refazer').addEventListener('touchstart', function(e){
+    e.stopPropagation(); resetSimulation();
+  }, {passive:true});
+
+  // ── RAYCASTER & INTERACTION ──
+  var raycaster  = new THREE.Raycaster();
+  var pointer    = new THREE.Vector2();
+  var dragPlane  = new THREE.Plane(new THREE.Vector3(0,1,0), -BLOCK_SIZE/2);
+  var dragOffset = new THREE.Vector3();
+
+  function getNDC(e) {
+    var rect=canvas.getBoundingClientRect(), x, y;
+    if (e.touches&&e.touches.length>0)                    { x=e.touches[0].clientX-rect.left;        y=e.touches[0].clientY-rect.top; }
+    else if (e.changedTouches&&e.changedTouches.length>0) { x=e.changedTouches[0].clientX-rect.left; y=e.changedTouches[0].clientY-rect.top; }
+    else                                                  { x=e.clientX-rect.left;                   y=e.clientY-rect.top; }
+    pointer.x=(x/rect.width)*2-1; pointer.y=-(y/rect.height)*2+1;
+  }
+
+  function onDown(e) {
+    e.preventDefault();
+    getNDC(e);
+    raycaster.setFromCamera(pointer, camera);
+
+    // tutorial guard
+    if (!tutDone) {
+      if (tutStep === 3) {
+        var bHits = raycaster.intersectObjects([blockA.block, blockB.block], false);
+        if (bHits.length > 0) tutDismissLast();
+      }
+      return;
+    }
+
+    // toque no vidro para trincar
+    if (selectedAnswer && crackCount < 3 && !glassPhase2) {
+      var glassHits = raycaster.intersectObjects(glassMeshes, false);
+      if (glassHits.length > 0) {
+        crackCount++;
+        crackGroups[crackCount-1].visible = true;
+        if (navigator.vibrate) navigator.vibrate(45);
+        if (crackCount === 1) {
+          document.getElementById('crack-instruction').classList.remove('visible');
+        }
+        if (crackCount >= 3) {
+          setTimeout(breakGlass, 320);
+        }
+        return;
+      }
+    }
+
+    // arrastar blocos
+    if (transferFrozen && !glassPhase2) return;
+    var hits = raycaster.intersectObjects([blockA.block, blockB.block], false);
+    if (hits.length > 0) {
+      var picked = hits[0].object === blockA.block ? blockA : blockB;
+      dragging = picked;
+      var pp = new THREE.Vector3();
+      raycaster.ray.intersectPlane(dragPlane, pp);
+      dragOffset.copy(picked.group.position).sub(pp);
+      dragOffset.y = 0;
+    }
+  }
+
+  function onMove(e) {
+    if (!dragging || (transferFrozen && !glassPhase2)) return;
+    e.preventDefault();
+    getNDC(e);
+    raycaster.setFromCamera(pointer, camera);
+    var pp = new THREE.Vector3();
+    if (!raycaster.ray.intersectPlane(dragPlane, pp)) return;
+    var newX=pp.x+dragOffset.x, newZ=pp.z+dragOffset.z;
+    var hb=BLOCK_SIZE/2, mg=0.08;
+    var minX = glassPhase2 ? -5.5 : -99;
+    var maxX = glassPhase2 ?  5.5 :  99;
+    var minZ = glassPhase2 ? -3.5 : -GLASS.d/2+hb+mg;
+    var maxZ = glassPhase2 ?  3.5 :  GLASS.d/2-hb-mg;
+    newX=Math.max(minX,Math.min(maxX,newX)); newZ=Math.max(minZ,Math.min(maxZ,newZ));
+    dragging.group.position.x=newX; dragging.group.position.z=newZ;
+    var other=dragging===blockA?blockB:blockA;
+    var dx=dragging.group.position.x-other.group.position.x;
+    var dz=dragging.group.position.z-other.group.position.z;
+    if (Math.abs(dx)<BLOCK_SIZE&&Math.abs(dz)<BLOCK_SIZE) {
+      if (BLOCK_SIZE-Math.abs(dx)<BLOCK_SIZE-Math.abs(dz))
+        dragging.group.position.x=other.group.position.x+Math.sign(dx||1)*BLOCK_SIZE;
+      else
+        dragging.group.position.z=other.group.position.z+Math.sign(dz||1)*BLOCK_SIZE;
+      dragging.group.position.x=Math.max(minX,Math.min(maxX,dragging.group.position.x));
+      dragging.group.position.z=Math.max(minZ,Math.min(maxZ,dragging.group.position.z));
+    }
+  }
+
+  function onUp() {
+    dragging = null;
+  }
+
+  canvas.addEventListener('mousedown',  onDown);
+  canvas.addEventListener('mousemove',  onMove);
+  window.addEventListener('mouseup',    onUp);
+  canvas.addEventListener('touchstart', onDown, {passive:false});
+  canvas.addEventListener('touchmove',  onMove, {passive:false});
+  canvas.addEventListener('touchend',   onUp,   {passive:false});
+  canvas.addEventListener('touchcancel',onUp,   {passive:false});
+
+  // ── ANIMATION LOOP ──
+  var clock      = new THREE.Clock();
+  var spawnAccum = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    var dt = Math.min(clock.getDelta(), 0.05);
+
+    // fase 1 — transferência entre blocos
+    if (!glassPhase2) {
+      var dxAbs=Math.abs(blockA.group.position.x-blockB.group.position.x);
+      var dzAbs=Math.abs(blockA.group.position.z-blockB.group.position.z);
+      var touching = dxAbs<BLOCK_SIZE+0.04 && dzAbs<BLOCK_SIZE+0.04;
+      if (touching && !wasTouching) spawnContactRipple();
+      wasTouching = touching;
+
+      if (!transferFrozen) {
+        var diff=tempA-tempB, absDiff=Math.abs(diff);
+        if (touching && absDiff>0.01) {
+          var avg=(tempA+tempB)/2, k=Math.exp(-TRANSFER_RATE*dt);
+          tempA=avg+(tempA-avg)*k; tempB=avg+(tempB-avg)*k;
+          spawnAccum+=dt*(4+absDiff*0.18);
+          while (spawnAccum>=1) { spawnParticle(); spawnAccum-=1; }
+          vibrationAccum+=dt;
+          var vInterval=Math.max(0.18, 0.55-absDiff*0.006);
+          if (vibrationAccum>=vInterval) { vibrationAccum=0; if (navigator.vibrate) navigator.vibrate(25); }
+        } else { vibrationAccum=0; spawnAccum=0; }
+
+        updateThermometer(thermoA, tempA); updateThermometer(thermoB, tempB);
+        document.getElementById('tempA').textContent=tempA.toFixed(1)+'°C';
+        document.getElementById('tempB').textContent=tempB.toFixed(1)+'°C';
+
+        if (touching && absDiff<EQUILIBRIUM_THRESHOLD && !equilibriumReached) {
+          equilibriumReached=true; transferFrozen=true;
+          tempA=50; tempB=50;
+          document.getElementById('tempA').textContent='50.0°C';
+          document.getElementById('tempB').textContent='50.0°C';
+          updateThermometer(thermoA,50); updateThermometer(thermoB,50);
+          panelA.className='panel equilibrium'; panelB.className='panel equilibrium';
+          flowLabel.classList.remove('visible');
+          spawnAchievementBurst();
+        } else if (touching && absDiff>=EQUILIBRIUM_THRESHOLD) {
+          flowLabel.classList.add('visible');
+        } else if (!touching) {
+          flowLabel.classList.remove('visible');
+        }
+      }
+    }
+
+    // fase 2 — resfriamento ambiental
+    if (glassPhase2 && !glassPhase2Done) {
+      var kAmb = Math.exp(-AMBIENT_RATE*dt);
+      tempA = AMBIENT_TEMP + (tempA-AMBIENT_TEMP)*kAmb;
+      tempB = AMBIENT_TEMP + (tempB-AMBIENT_TEMP)*kAmb;
+      ambientSpawnAccum += dt*3;
+      while (ambientSpawnAccum>=1) {
+        spawnAmbientParticle(Math.random()>0.5 ? blockA : blockB);
+        ambientSpawnAccum-=1;
+      }
+      // vibração rítmica proporcional à diferença de temperatura
+      var ambDiff = ((tempA - AMBIENT_TEMP) + (tempB - AMBIENT_TEMP)) / 2;
+      if (ambDiff > 0.5) {
+        ambientVibAccum += dt;
+        var ambVibInterval = Math.max(0.20, 0.80 - ambDiff * 0.014);
+        if (ambientVibAccum >= ambVibInterval) {
+          ambientVibAccum = 0;
+          if (navigator.vibrate) navigator.vibrate(18);
+        }
+      } else { ambientVibAccum = 0; }
+      updateThermometer(thermoA, tempA); updateThermometer(thermoB, tempB);
+      document.getElementById('tempA').textContent=tempA.toFixed(1)+'°C';
+      document.getElementById('tempB').textContent=tempB.toFixed(1)+'°C';
+
+      if (Math.abs(tempA-AMBIENT_TEMP)<0.35 && Math.abs(tempB-AMBIENT_TEMP)<0.35) {
+        glassPhase2Done=true;
+        tempA=AMBIENT_TEMP; tempB=AMBIENT_TEMP;
+        document.getElementById('tempA').textContent=AMBIENT_TEMP.toFixed(1)+'°C';
+        document.getElementById('tempB').textContent=AMBIENT_TEMP.toFixed(1)+'°C';
+        updateThermometer(thermoA,AMBIENT_TEMP);
+        updateThermometer(thermoB,AMBIENT_TEMP);
+        panelA.className='panel equilibrium'; panelB.className='panel equilibrium';
+        document.getElementById('phase2-dialog').classList.remove('visible');
+        setTimeout(showResult, 900);
+      }
+    }
+
+    var aH=(tempA-50)/50, bH=(tempB-50)/50;
+    blockA.block.material.emissiveIntensity=0.08+Math.max(0,aH)*0.18;
+    blockB.block.material.emissiveIntensity=0.08+Math.max(0,bH)*0.18;
+
+    // termômetros seguem os blocos
+    thermoA.group.position.x = blockA.group.position.x;
+    thermoA.group.position.z = blockA.group.position.z;
+    thermoB.group.position.x = blockB.group.position.x;
+    thermoB.group.position.z = blockB.group.position.z;
+
+    updateParticles(dt);
+    updateRipples(dt);
+    updateBurstRings(dt);
+    updateGlassPieces(dt);
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', function(){
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ── TUTORIAL ──
+  var TUT_STEPS = [
+    'Nessa interação vamos demonstrar o processo de troca de calor entre corpos, conforme definimos anteriormente.',
+    'Observe que a simulação ocorre num vidro fechado. Ou seja, não haverá troca de calor do sistema com o ar ao redor.',
+    'Observe pelos termômetros que o bloco A está numa temperatura maior que o bloco B. É essa diferença que vai permitir a troca de calor.',
+    'Encoste os blocos e veja o sentido da troca de energia.'
+  ];
+  var tutStep      = 0;
+  var tutDone      = false;
+  var tutOverlayEl = document.getElementById('tut-overlay');
+  var tutCardEl    = document.getElementById('tut-card');
+  var tutBodyEl2   = document.getElementById('tut-body');
+  var tutPrevBtn   = document.getElementById('tut-prev');
+  var tutNextBtn   = document.getElementById('tut-next');
+  var tutHintText  = document.getElementById('tut-hint-text');
+
+  function tutShow(i) {
+    tutStep = i;
+    tutBodyEl2.textContent = TUT_STEPS[i];
+    tutPrevBtn.style.visibility = (i > 0) ? 'visible' : 'hidden';
+    if (i === 3) {
+      tutNextBtn.style.display = 'none';
+      tutHintText.style.display = 'block';
+      tutOverlayEl.classList.add('tut-pass');
+    } else {
+      tutNextBtn.style.display = '';
+      tutHintText.style.display = 'none';
+      tutOverlayEl.classList.remove('tut-pass');
+    }
+    tutCardEl.classList.remove('tut-out');
+    void tutCardEl.offsetWidth;
+    tutCardEl.classList.add('tut-in');
+  }
+
+  function tutTransition(target) {
+    if (navigator.vibrate) navigator.vibrate(18);
+    tutCardEl.classList.remove('tut-in');
+    tutCardEl.classList.add('tut-out');
+    tutOverlayEl.classList.remove('tut-pass');
+    setTimeout(function() {
+      tutCardEl.classList.remove('tut-out');
+      tutShow(target);
+    }, 380);
+  }
+
+  function tutAdvance() { if (!tutDone && tutStep < 3) tutTransition(tutStep + 1); }
+  function tutGoBack()  { if (!tutDone && tutStep > 0) tutTransition(tutStep - 1); }
+
+  function tutDismissLast() {
+    if (tutDone) return;
+    tutDone = true;
+    if (navigator.vibrate) navigator.vibrate(18);
+    tutCardEl.classList.remove('tut-in');
+    tutCardEl.classList.add('tut-out');
+    setTimeout(function() { tutOverlayEl.classList.add('tut-gone'); }, 380);
+  }
+
+  tutNextBtn.addEventListener('click',      function(e){ e.stopPropagation(); tutAdvance(); });
+  tutPrevBtn.addEventListener('click',      function(e){ e.stopPropagation(); tutGoBack(); });
+  tutNextBtn.addEventListener('touchstart', function(e){ e.stopPropagation(); tutAdvance(); }, {passive:true});
+  tutPrevBtn.addEventListener('touchstart', function(e){ e.stopPropagation(); tutGoBack(); }, {passive:true});
+
+  tutShow(0);
+  animate();
+})();
+</script>
+</body>
+</html>

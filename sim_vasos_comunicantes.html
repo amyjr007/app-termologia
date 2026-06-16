@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vasos Comunicantes</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;1,300&family=Playfair+Display:ital@1&family=Nunito:wght@400;600;700&display=swap');
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #FBF6EE;
+    height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-end;
+    padding-bottom: 66px;
+    font-family: 'DM Mono', monospace;
+    color: #5A4A3E; overflow: hidden;
+  }
+  .bg {
+    position: fixed; inset: 0;
+    background: radial-gradient(ellipse at 50% 30%, #F5EBD8 0%, #FBF6EE 70%);
+    z-index: 0;
+  }
+  .scene {
+    position: relative; z-index: 1;
+    display: flex; flex-direction: column; align-items: center;
+  }
+  #mainSvg { display: block; filter: drop-shadow(0 8px 40px rgba(80,160,220,0.12)); }
+  .title {
+    font-family: 'Playfair Display', serif; font-style: italic;
+    font-size: 15px; color: #2B7A8F; letter-spacing: 0.04em;
+    margin-bottom: 10px; text-align: center;
+  }
+
+  /* ── UI Panel ── */
+  .ui-panel {
+    position: relative; z-index: 1;
+    width: 320px;
+    display: flex; flex-direction: column;
+    align-items: center; gap: 7px;
+    padding-top: 5px;
+  }
+
+  /* Step buttons */
+  .step-row { display: flex; gap: 12px; align-items: center; justify-content: center; }
+  .step-btn {
+    width: 34px; height: 34px; border-radius: 50%;
+    border: 2px solid #b45309; background: #fff; color: #b45309;
+    font-family: 'DM Mono', monospace; font-size: 15px; font-weight: bold;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: background 0.2s, color 0.2s; flex-shrink: 0;
+  }
+  .step-btn.pulse { animation: stepPulse 1.1s ease-in-out infinite; }
+  .step-btn.clicked { background: #b45309; color: #fff; animation: none; }
+  @keyframes stepPulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(180,83,9,0.55); }
+    50%      { box-shadow: 0 0 0 9px rgba(180,83,9,0); }
+  }
+
+  /* Instruction box */
+  .instr-box {
+    background: rgba(43,122,143,0.09); border: 1px solid rgba(43,122,143,0.28);
+    border-radius: 10px; padding: 9px 13px;
+    font-size: 11.5px; color: #1A5566; line-height: 1.5;
+    text-align: center; width: 100%;
+  }
+
+  /* Question */
+  .q-text {
+    font-size: 12.5px; color: #3a2a1a; text-align: center;
+    line-height: 1.45; font-family: 'Nunito', sans-serif; font-weight: 600;
+  }
+
+  /* Cards */
+  .cards-row { display: flex; gap: 5px; width: 100%; }
+  .card {
+    flex: 1; background: #fff; border: 2px solid rgba(43,122,143,0.22);
+    border-radius: 10px; padding: 8px 5px;
+    font-size: 11px; color: #1A5566; font-family: 'DM Mono', monospace;
+    text-align: center; cursor: pointer;
+    transition: border-color 0.2s, background 0.2s; line-height: 1.3;
+  }
+  .card:active { transform: scale(0.97); }
+  .card.selected { border-color: #2B7A8F; background: rgba(43,122,143,0.10); }
+
+  /* Tap hint */
+  .tap-hint {
+    font-size: 11px; color: #b45309; letter-spacing: 0.08em;
+    text-align: center; animation: tapPulse 1.4s ease-in-out infinite;
+  }
+  @keyframes tapPulse { 0%,100% { opacity:0.55; } 50% { opacity:1; } }
+
+  /* Feedback */
+  .fb-box {
+    background: rgba(43,122,143,0.08); border: 1px solid rgba(43,122,143,0.25);
+    border-radius: 10px; padding: 10px 14px; text-align: center; width: 100%;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+  }
+  .fb-text { font-size: 11.5px; line-height: 1.5; font-family: 'Nunito', sans-serif; }
+  .fb-text.correct { color: #14532d; }
+  .fb-text.wrong   { color: #854d0e; }
+
+  .btn-action {
+    background: linear-gradient(135deg, #2B7A8F, #1A5566);
+    border: none; border-radius: 8px; color: #fff;
+    font-family: 'DM Mono', monospace; font-size: 11px; letter-spacing: 0.10em;
+    padding: 7px 16px; cursor: pointer; transition: opacity 0.2s;
+  }
+  .btn-action:active { opacity: 0.8; }
+  .btn-restart-new {
+    background: linear-gradient(135deg, #d97706, #b45309);
+    border: none; border-radius: 8px; color: #fff;
+    font-family: 'DM Mono', monospace; font-size: 11px; letter-spacing: 0.10em;
+    padding: 7px 16px; cursor: pointer; transition: opacity 0.2s;
+  }
+  .btn-restart-new:active { opacity: 0.8; }
+
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="bg"></div>
+
+<div class="scene">
+  <div class="title">Vasos Comunicantes</div>
+  <svg id="mainSvg" width="343" height="251" viewBox="0 0 520 380"></svg>
+</div>
+
+<div class="ui-panel" id="uiPanel">
+  <div class="step-row" id="stepRow">
+    <button class="step-btn pulse" id="sBtn1">1</button>
+    <button class="step-btn hidden" id="sBtn2">2</button>
+    <button class="step-btn hidden" id="sBtn3">3</button>
+  </div>
+  <div class="instr-box hidden" id="instrBox"><span id="instrText"></span></div>
+  <p class="q-text hidden" id="qText"></p>
+  <div class="cards-row hidden" id="cardsRow">
+    <button class="card" data-ans="nothing">Nada<br>acontece</button>
+    <button class="card" data-ans="AtoB">A água flui<br>de A para B</button>
+    <button class="card" data-ans="BtoA">A água flui<br>de B para A</button>
+  </div>
+  <p class="tap-hint hidden" id="tapHint">Toque na válvula para ver o que acontece</p>
+  <div class="fb-box hidden" id="fbBox">
+    <p class="fb-text" id="fbText"></p>
+    <button class="btn-action hidden" id="btnNext">próxima pergunta →</button>
+    <button class="btn-restart-new hidden" id="btnRestart">↺ Recomeçar</button>
+  </div>
+</div>
+
+<script>
+// ─── Rounds ──────────────────────────────────────────────────────────────
+const ROUNDS = [
+  { a: 0.80, b: 0.20, correct: 'AtoB' },
+  { a: 0.30, b: 0.70, correct: 'BtoA' },
+  { a: 0.50, b: 0.50, correct: 'nothing' }
+];
+
+// ─── Layout constants ────────────────────────────────────────────────────
+const VW = 110, VH = 220, WALL = 6;
+const AX = 60,  AY = 60;
+const BX = 350, BY = 60;
+const TUBE_Y     = 255;
+const TUBE_THICK = 18;
+const VALVE_X    = 260;
+const VALVE_R    = 13;
+const TX1 = AX + VW;   // 170
+const TX2 = BX;        // 350
+const tubeTop = TUBE_Y - TUBE_THICK / 2; // 246
+
+// ─── State ───────────────────────────────────────────────────────────────
+let fillA, fillB, targetFill;
+let valveOpen = false, animating = false;
+let animId = null, startTime = null;
+const DURATION = 5600;
+
+let appPhase = 'tutorial'; // 'tutorial'|'answering'|'tapping'|'result'
+let tutStep  = 0;
+let roundIdx = 0;
+let userAnswer = null;
+let skipTutorial = false;
+
+// ─── SVG helpers ─────────────────────────────────────────────────────────
+const ns  = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('mainSvg');
+function el(tag, attrs, parent) {
+  if (parent === undefined) parent = svg;
+  const e = document.createElementNS(ns, tag);
+  if (attrs) for (const [k,v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+// ─── Defs ────────────────────────────────────────────────────────────────
+const defs = el('defs');
+
+const wg = el('linearGradient', {id:'waterGrad',x1:'0',y1:'0',x2:'0',y2:'1'}, defs);
+el('stop', {offset:'0%',  'stop-color':'#5BC8DC','stop-opacity':'0.82'}, wg);
+el('stop', {offset:'60%', 'stop-color':'#2B7A8F','stop-opacity':'0.92'}, wg);
+el('stop', {offset:'100%','stop-color':'#1A5566','stop-opacity':'0.98'}, wg);
+
+const gg = el('linearGradient', {id:'glassGrad',x1:'0',y1:'0',x2:'1',y2:'0'}, defs);
+el('stop', {offset:'0%',  'stop-color':'#2B7A8F','stop-opacity':'0.22'}, gg);
+el('stop', {offset:'40%', 'stop-color':'#A4C9D2','stop-opacity':'0.10'}, gg);
+el('stop', {offset:'100%','stop-color':'#2B7A8F','stop-opacity':'0.28'}, gg);
+
+const tg = el('linearGradient', {id:'tubeGrad',x1:'0',y1:'0',x2:'0',y2:'1'}, defs);
+el('stop', {offset:'0%',  'stop-color':'#A4C9D2','stop-opacity':'0.50'}, tg);
+el('stop', {offset:'100%','stop-color':'#2B7A8F','stop-opacity':'0.35'}, tg);
+
+const vgOpen = el('radialGradient', {id:'valveOpen'}, defs);
+el('stop', {offset:'0%',  'stop-color':'#5BC8DC','stop-opacity':'1'  }, vgOpen);
+el('stop', {offset:'100%','stop-color':'#1A5566','stop-opacity':'0.9'}, vgOpen);
+
+const vgClosed = el('radialGradient', {id:'valveClosed'}, defs);
+el('stop', {offset:'0%',  'stop-color':'#8C7A6B','stop-opacity':'0.9'}, vgClosed);
+el('stop', {offset:'100%','stop-color':'#5A4A3E','stop-opacity':'0.85'}, vgClosed);
+
+const filt = el('filter', {id:'glow',x:'-30%',y:'-30%',width:'160%',height:'160%'}, defs);
+el('feGaussianBlur', {stdDeviation:'3', result:'blur'}, filt);
+const fm1 = el('feMerge', {}, filt);
+el('feMergeNode', {in:'blur'}, fm1); el('feMergeNode', {in:'SourceGraphic'}, fm1);
+
+const wf = el('filter', {id:'waterGlow',x:'-10%',y:'-10%',width:'120%',height:'120%'}, defs);
+el('feGaussianBlur', {stdDeviation:'2', result:'b'}, wf);
+const fm2 = el('feMerge', {}, wf);
+el('feMergeNode', {in:'b'}, fm2); el('feMergeNode', {in:'SourceGraphic'}, fm2);
+
+// Red arrowhead marker
+const arrowMk = el('marker', {id:'arrowRed',markerWidth:'7',markerHeight:'7',refX:'3.5',refY:'3.5',orient:'auto'}, defs);
+el('polygon', {points:'0,0 7,3.5 0,7', fill:'#E85D2C'}, arrowMk);
+
+const cA = el('clipPath', {id:'clipA'}, defs); el('rect', {x:AX,y:AY,width:VW,height:VH}, cA);
+const cB = el('clipPath', {id:'clipB'}, defs); el('rect', {x:BX,y:BY,width:VW,height:VH}, cB);
+const cT = el('clipPath', {id:'clipTube'}, defs);
+el('rect', {x:TX1, y:tubeTop, width:TX2-TX1, height:TUBE_THICK}, cT);
+
+// ─── Static shapes ───────────────────────────────────────────────────────
+el('text', {x:AX+VW/2, y:AY-14, 'text-anchor':'middle', fill:'#1A5566',
+  'font-size':'11','font-family':'DM Mono, monospace','letter-spacing':'0.16em'
+}).textContent = 'A';
+el('text', {x:BX+VW/2, y:BY-14, 'text-anchor':'middle', fill:'#1A5566',
+  'font-size':'11','font-family':'DM Mono, monospace','letter-spacing':'0.16em'
+}).textContent = 'B';
+
+// Tube bridge (outer shell + inner)
+el('rect', {x:TX1-WALL, y:tubeTop-WALL, width:TX2-TX1+WALL*2, height:TUBE_THICK+WALL*2,
+  rx:TUBE_THICK/2+WALL, fill:'url(#tubeGrad)', stroke:'#2B7A8F','stroke-width':'1.2', opacity:'0.9'});
+el('rect', {x:TX1, y:tubeTop, width:TX2-TX1, height:TUBE_THICK,
+  rx:TUBE_THICK/2, fill:'rgba(43,122,143,0.08)'});
+
+// Water in tube — always visible
+const tubeWG = el('g', {'clip-path':'url(#clipTube)'});
+const tubeWR = el('rect', {x:TX1, y:tubeTop, width:TX2-TX1, height:TUBE_THICK,
+  fill:'url(#waterGrad)', opacity:'0.80'}, tubeWG);
+
+// Vessel A
+const wgA = el('g', {'clip-path':'url(#clipA)'});
+const wrA = el('rect', {x:AX, y:AY+VH, width:VW, height:VH,
+  fill:'url(#waterGrad)', filter:'url(#waterGlow)', opacity:'0.95'}, wgA);
+const bblA = el('g', {'clip-path':'url(#clipA)', opacity:'0'});
+for (let i=0;i<7;i++) el('circle', {
+  cx:AX+15+Math.random()*80, cy:AY+VH-20-Math.random()*70,
+  r:2+Math.random()*3, fill:'none', stroke:'#1A5566','stroke-width':'1',
+  opacity:0.4+Math.random()*0.4}, bblA);
+el('rect',{x:AX-WALL,y:AY-WALL,width:WALL,height:VH+WALL*2,fill:'url(#glassGrad)',stroke:'#2B7A8F','stroke-width':'1',rx:'2',opacity:'0.9'});
+el('rect',{x:AX+VW,  y:AY-WALL,width:WALL,height:VH+WALL,  fill:'url(#glassGrad)',stroke:'#2B7A8F','stroke-width':'1',rx:'2',opacity:'0.9'});
+el('rect',{x:AX-WALL,y:AY+VH,  width:VW+WALL*2,height:WALL,fill:'url(#glassGrad)',stroke:'#2B7A8F','stroke-width':'1',opacity:'0.9'});
+el('rect',{x:AX+4,   y:AY+10,  width:8,height:VH-60,fill:'#2B7A8F',opacity:'0.05',rx:'4'});
+el('rect',{x:AX+16,  y:AY+20,  width:3,height:VH-80,fill:'#2B7A8F',opacity:'0.04',rx:'2'});
+
+// Vessel B
+const wgB = el('g', {'clip-path':'url(#clipB)'});
+const wrB = el('rect', {x:BX, y:BY+VH, width:VW, height:VH,
+  fill:'url(#waterGrad)', filter:'url(#waterGlow)', opacity:'0.95'}, wgB);
+const bblB = el('g', {'clip-path':'url(#clipB)', opacity:'0'});
+for (let i=0;i<7;i++) el('circle', {
+  cx:BX+15+Math.random()*80, cy:BY+VH-20-Math.random()*70,
+  r:2+Math.random()*3, fill:'none', stroke:'#1A5566','stroke-width':'1',
+  opacity:0.4+Math.random()*0.4}, bblB);
+el('rect',{x:BX-WALL,y:BY-WALL,width:WALL,height:VH+WALL,  fill:'url(#glassGrad)',stroke:'#2B7A8F','stroke-width':'1',rx:'2',opacity:'0.9'});
+el('rect',{x:BX+VW,  y:BY-WALL,width:WALL,height:VH+WALL*2,fill:'url(#glassGrad)',stroke:'#2B7A8F','stroke-width':'1',rx:'2',opacity:'0.9'});
+el('rect',{x:BX-WALL,y:BY+VH,  width:VW+WALL*2,height:WALL,fill:'url(#glassGrad)',stroke:'#2B7A8F','stroke-width':'1',opacity:'0.9'});
+el('rect',{x:BX+4,   y:BY+10,  width:8,height:VH-60,fill:'#2B7A8F',opacity:'0.05',rx:'4'});
+el('rect',{x:BX+16,  y:BY+20,  width:3,height:VH-80,fill:'#2B7A8F',opacity:'0.04',rx:'2'});
+
+// Valve
+const valveGlow = el('circle', {cx:VALVE_X, cy:TUBE_Y, r:VALVE_R+6,
+  fill:'none', stroke:'#2B7A8F','stroke-width':'2', opacity:'0', filter:'url(#glow)'});
+const valveCircle = el('circle', {cx:VALVE_X, cy:TUBE_Y, r:VALVE_R,
+  fill:'url(#valveClosed)', stroke:'rgba(31,24,16,0.30)','stroke-width':'1.5',
+  cursor:'pointer', filter:'url(#glow)'});
+const valveIcon = el('g', {cursor:'pointer'});
+const vLine1 = el('line', {x1:VALVE_X-6,y1:TUBE_Y-6,x2:VALVE_X+6,y2:TUBE_Y+6,
+  stroke:'#fff','stroke-width':'2','stroke-linecap':'round'}, valveIcon);
+const vLine2 = el('line', {x1:VALVE_X+6,y1:TUBE_Y-6,x2:VALVE_X-6,y2:TUBE_Y+6,
+  stroke:'#fff','stroke-width':'2','stroke-linecap':'round'}, valveIcon);
+el('text', {x:VALVE_X, y:TUBE_Y+VALVE_R+16, 'text-anchor':'middle', fill:'#1A5566',
+  'font-size':'9','font-family':'DM Mono, monospace','letter-spacing':'0.14em'
+}).textContent = 'VÁLVULA';
+
+// Percentage labels + surface lines
+const pctA = el('text', {x:AX+VW/2, y:0, 'text-anchor':'middle', fill:'#1A5566',
+  'font-size':'13','font-family':'DM Mono, monospace','letter-spacing':'0.06em','font-weight':'500'});
+const pctB = el('text', {x:BX+VW/2, y:0, 'text-anchor':'middle', fill:'#1A5566',
+  'font-size':'13','font-family':'DM Mono, monospace','letter-spacing':'0.06em','font-weight':'500'});
+const sfA = el('line', {x1:AX+2, x2:AX+VW-2, stroke:'#2B7A8F','stroke-width':'1.2',opacity:'0.8'});
+const sfB = el('line', {x1:BX+2, x2:BX+VW-2, stroke:'#2B7A8F','stroke-width':'1.2',opacity:'0.8'});
+
+// Tutorial red arrow (points to tube bridge)
+const tutArrow = el('g', {opacity:'0'});
+el('line', {x1:'215',y1:'358',x2:'215',y2:'265',
+  stroke:'#E85D2C','stroke-width':'3.5','stroke-linecap':'round',
+  'marker-end':'url(#arrowRed)'}, tutArrow);
+
+// ─── Render ──────────────────────────────────────────────────────────────
+function render() {
+  const yA = AY + VH*(1-fillA), yB = BY + VH*(1-fillB);
+  wrA.setAttribute('y', yA); wrA.setAttribute('height', VH*fillA);
+  wrB.setAttribute('y', yB); wrB.setAttribute('height', VH*fillB);
+  sfA.setAttribute('y1', yA); sfA.setAttribute('y2', yA);
+  sfB.setAttribute('y1', yB); sfB.setAttribute('y2', yB);
+  pctA.setAttribute('y', Math.max(yA-8, AY+18)); pctA.textContent = Math.round(fillA*100)+'%';
+  pctB.setAttribute('y', Math.max(yB-8, BY+18)); pctB.textContent = Math.round(fillB*100)+'%';
+  tubeWR.setAttribute('opacity', '0.80');
+}
+
+// ─── Easing ──────────────────────────────────────────────────────────────
+function eio(t) { return t<0.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2; }
+
+// ─── Flow animation ──────────────────────────────────────────────────────
+function startFlow() {
+  if (animating) return;
+  animating = true;
+  const sA = fillA, sB = fillB;
+  startTime = null;
+  function step(ts) {
+    if (!startTime) startTime = ts;
+    const t = Math.min(1, (ts-startTime)/DURATION);
+    const e = eio(t);
+    const slosh = Math.sin(t*Math.PI*5) * Math.exp(-t*2.5) * 0.018;
+    fillA = Math.max(0, Math.min(1, sA + (targetFill-sA)*e + slosh));
+    fillB = Math.max(0, Math.min(1, sB + (targetFill-sB)*e - slosh));
+    render();
+    if (t < 1) {
+      animId = requestAnimationFrame(step);
+    } else {
+      fillA = targetFill; fillB = targetFill;
+      render(); animating = false; animId = null;
+      bblA.setAttribute('opacity','0'); bblB.setAttribute('opacity','0');
+      onRoundComplete();
+    }
+  }
+  animId = requestAnimationFrame(step);
+}
+
+// ─── Open valve ──────────────────────────────────────────────────────────
+function openValve() {
+  if (valveOpen || animating || appPhase !== 'tapping') return;
+  valveOpen = true;
+  valveCircle.setAttribute('fill',   'url(#valveOpen)');
+  valveCircle.setAttribute('stroke', '#1A5566');
+  valveGlow.setAttribute('opacity',  '1');
+  vLine1.setAttribute('x1', VALVE_X-7); vLine1.setAttribute('y1', TUBE_Y);
+  vLine1.setAttribute('x2', VALVE_X+7); vLine1.setAttribute('y2', TUBE_Y);
+  vLine2.setAttribute('opacity', '0');
+  bblA.setAttribute('opacity','1'); bblB.setAttribute('opacity','1');
+  document.getElementById('tapHint').classList.add('hidden');
+  startFlow();
+}
+
+// ─── Round complete ───────────────────────────────────────────────────────
+function onRoundComplete() {
+  appPhase = 'result';
+  const isCorrect = userAnswer === ROUNDS[roundIdx].correct;
+  document.getElementById('qText').classList.add('hidden');
+  document.getElementById('cardsRow').classList.add('hidden');
+  document.getElementById('tapHint').classList.add('hidden');
+
+  const fbText = document.getElementById('fbText');
+  fbText.className = 'fb-text ' + (isCorrect ? 'correct' : 'wrong');
+  if (roundIdx === 2) {
+    fbText.textContent = isCorrect
+      ? 'Parabéns, você entendeu que o fluxo na difusão sempre é de onde tem mais pra onde tem menos. A lógica do fluxo de calor é exatamente a mesma!'
+      : 'Não exatamente. Quando os volumes são iguais, a pressão já está equilibrada — nada flui!';
+  } else {
+    fbText.textContent = isCorrect
+      ? 'Correto! O fluxo vai sempre de onde tem mais para onde tem menos.'
+      : 'Não exatamente. O fluxo vai de onde tem mais para onde tem menos.';
+  }
+  document.getElementById('fbBox').classList.remove('hidden');
+  if (roundIdx < 2) {
+    document.getElementById('btnNext').classList.remove('hidden');
+  } else {
+    document.getElementById('btnRestart').classList.remove('hidden');
+  }
+}
+
+// ─── Init round ──────────────────────────────────────────────────────────
+function initRound() {
+  if (animId) { cancelAnimationFrame(animId); animId = null; }
+  const r = ROUNDS[roundIdx];
+  fillA = r.a; fillB = r.b;
+  targetFill = (fillA + fillB) / 2;
+  valveOpen = false; animating = false; startTime = null;
+  userAnswer = null;
+  valveCircle.setAttribute('fill',   'url(#valveClosed)');
+  valveCircle.setAttribute('stroke', 'rgba(31,24,16,0.30)');
+  valveCircle.setAttribute('r', VALVE_R);
+  valveGlow.setAttribute('opacity', '0');
+  vLine1.setAttribute('x1', VALVE_X-6); vLine1.setAttribute('y1', TUBE_Y-6);
+  vLine1.setAttribute('x2', VALVE_X+6); vLine1.setAttribute('y2', TUBE_Y+6);
+  vLine2.setAttribute('opacity', '1');
+  bblA.setAttribute('opacity','0'); bblB.setAttribute('opacity','0');
+  render();
+}
+
+// ─── Start question ───────────────────────────────────────────────────────
+function startQuestion() {
+  appPhase = 'answering';
+  const q = roundIdx === 0
+    ? 'O que você acha que vai acontecer com a água nos recipientes?'
+    : 'E agora?';
+  document.getElementById('qText').textContent = q;
+  document.getElementById('qText').classList.remove('hidden');
+  document.getElementById('cardsRow').classList.remove('hidden');
+  document.querySelectorAll('.card').forEach(c => {
+    c.classList.remove('selected');
+    c.style.pointerEvents = '';
+  });
+  userAnswer = null;
+}
+
+// ─── Tutorial steps ──────────────────────────────────────────────────────
+function onStep1() {
+  tutStep = 1;
+  const s1 = document.getElementById('sBtn1');
+  s1.classList.remove('pulse'); s1.classList.add('clicked');
+  document.getElementById('instrText').textContent =
+    'Observe que os dois recipientes, com volumes de água diferentes, estão ligados por um tubo na base';
+  document.getElementById('instrBox').classList.remove('hidden');
+  tutArrow.setAttribute('opacity', '1');
+  const s2 = document.getElementById('sBtn2');
+  s2.classList.remove('hidden'); s2.classList.add('pulse');
+}
+
+function onStep2() {
+  if (tutStep < 1) return;
+  tutStep = 2;
+  document.getElementById('sBtn1').classList.add('hidden');
+  const s2 = document.getElementById('sBtn2');
+  s2.classList.remove('pulse'); s2.classList.add('clicked');
+  tutArrow.setAttribute('opacity', '0');
+  document.getElementById('instrText').textContent =
+    'Clique na válvula do meio pra abrir e conectar os recipientes';
+  document.getElementById('qText').textContent =
+    'O que você acha que vai acontecer com a água nos recipientes?';
+  document.getElementById('qText').classList.remove('hidden');
+  const s3 = document.getElementById('sBtn3');
+  s3.classList.remove('hidden'); s3.classList.add('pulse');
+}
+
+function onStep3() {
+  if (tutStep < 2) return;
+  document.getElementById('stepRow').classList.add('hidden');
+  document.getElementById('instrBox').classList.add('hidden');
+  document.getElementById('cardsRow').classList.remove('hidden');
+  appPhase = 'answering';
+}
+
+// ─── Boot ────────────────────────────────────────────────────────────────
+function boot() {
+  initRound();
+  tutStep = 0;
+  tutArrow.setAttribute('opacity', '0');
+
+  // Reset all UI
+  ['instrBox','qText','cardsRow','tapHint','fbBox','btnNext','btnRestart']
+    .forEach(id => document.getElementById(id).classList.add('hidden'));
+  document.querySelectorAll('.card').forEach(c => {
+    c.classList.remove('selected'); c.style.pointerEvents = '';
+  });
+
+  if (skipTutorial) {
+    document.getElementById('stepRow').classList.add('hidden');
+    startQuestion();
+  } else {
+    const stepRow = document.getElementById('stepRow');
+    stepRow.classList.remove('hidden');
+    const s1 = document.getElementById('sBtn1');
+    const s2 = document.getElementById('sBtn2');
+    const s3 = document.getElementById('sBtn3');
+    s1.classList.remove('hidden'); s1.classList.remove('clicked'); s1.classList.add('pulse');
+    s2.classList.add('hidden');    s2.classList.remove('pulse');   s2.classList.remove('clicked');
+    s3.classList.add('hidden');    s3.classList.remove('pulse');   s3.classList.remove('clicked');
+    appPhase = 'tutorial';
+  }
+}
+
+// ─── Events ──────────────────────────────────────────────────────────────
+document.getElementById('sBtn1').addEventListener('click', onStep1);
+document.getElementById('sBtn2').addEventListener('click', onStep2);
+document.getElementById('sBtn3').addEventListener('click', onStep3);
+
+document.querySelectorAll('.card').forEach(card => {
+  card.addEventListener('click', () => {
+    if (appPhase !== 'answering') return;
+    document.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    userAnswer = card.dataset.ans;
+    appPhase = 'tapping';
+    document.getElementById('tapHint').classList.remove('hidden');
+    document.querySelectorAll('.card').forEach(c => c.style.pointerEvents = 'none');
+  });
+});
+
+document.getElementById('btnNext').addEventListener('click', () => {
+  roundIdx++;
+  skipTutorial = true;
+  boot();
+});
+
+document.getElementById('btnRestart').addEventListener('click', () => {
+  roundIdx = 0;
+  skipTutorial = true;
+  boot();
+});
+
+[valveCircle, valveIcon].forEach(e => {
+  e.addEventListener('click', openValve);
+  e.addEventListener('touchstart', ev => { ev.preventDefault(); openValve(); }, {passive:false});
+});
+valveCircle.addEventListener('mouseenter', () => {
+  if (!valveOpen && appPhase === 'tapping') {
+    valveCircle.setAttribute('r', VALVE_R+2); valveGlow.setAttribute('opacity','0.5');
+  }
+});
+valveCircle.addEventListener('mouseleave', () => {
+  if (!valveOpen) {
+    valveCircle.setAttribute('r', VALVE_R); valveGlow.setAttribute('opacity','0');
+  }
+});
+
+// ─── Start ───────────────────────────────────────────────────────────────
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Agitação Térmica</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Nunito:wght@400;700&display=swap');
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:#FBF6EE; overflow:hidden; height:100vh; touch-action:none; position:relative; }
+  canvas { display:block; }
+
+  .stove-btns {
+    position: fixed;
+    display: flex;
+    gap: 5px;
+    z-index: 20;
+    transform: translate(-50%, -50%);
+  }
+
+  .stove-btn {
+    background: #25253a;
+    border: 1.5px solid #46465e;
+    border-radius: 6px;
+    padding: 3px 5px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    cursor: pointer;
+    transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    gap: 0;
+  }
+
+  .stove-btn.--active {
+    border-color: #ff8800;
+    background: #2e1800;
+    box-shadow: 0 0 7px rgba(255,130,0,0.5);
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="stove-btns">
+  <!-- Botão 1: chama fraca -->
+  <button class="stove-btn" id="btn1" onclick="handleBtn(1)">
+    <svg width="7" height="10" viewBox="0 0 24 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="fg1" x1="12" y1="34" x2="12" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#cc3300"/>
+          <stop offset="55%" stop-color="#ff7700"/>
+          <stop offset="100%" stop-color="#ffdd00"/>
+        </linearGradient>
+      </defs>
+      <path d="M12 32 C7.5 32 5 28.5 5 24 C5 19 8 16 10 13 C10 17 11 19 12 20 C13 19 14 17 14 13 C16 16 19 19 19 24 C19 28.5 16.5 32 12 32 Z" fill="url(#fg1)"/>
+      <ellipse cx="12" cy="26" rx="3.5" ry="4" fill="rgba(255,220,80,0.35)"/>
+    </svg>
+  </button>
+
+  <!-- Botão 2: chama média -->
+  <button class="stove-btn" id="btn2" onclick="handleBtn(2)">
+    <svg width="9" height="12" viewBox="0 0 24 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="fg2" x1="12" y1="34" x2="12" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#cc3300"/>
+          <stop offset="55%" stop-color="#ff7700"/>
+          <stop offset="100%" stop-color="#ffdd00"/>
+        </linearGradient>
+      </defs>
+      <path d="M12 32 C6.5 32 3 27.5 3 21 C3 13 8 8 11 4 C10.5 10 12 14 13 16 C14 12 15.5 8 17 5 C20 9.5 21 14 21 21 C21 27.5 17.5 32 12 32 Z" fill="url(#fg2)"/>
+      <ellipse cx="12" cy="25" rx="4" ry="5" fill="rgba(255,220,80,0.35)"/>
+    </svg>
+  </button>
+
+  <!-- Botão 3: chama forte -->
+  <button class="stove-btn" id="btn3" onclick="handleBtn(3)">
+    <svg width="11" height="15" viewBox="0 0 24 34" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="fg3" x1="12" y1="34" x2="12" y2="0" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#cc3300"/>
+          <stop offset="55%" stop-color="#ff7700"/>
+          <stop offset="100%" stop-color="#ffee00"/>
+        </linearGradient>
+      </defs>
+      <path d="M12 32 C5.5 32 2 26.5 2 19 C2 10 7 5 10 1 C9.5 8 11 12 13 14 C13 9 15 5 17 2 C21 7 22 13 22 19 C22 26.5 18.5 32 12 32 Z" fill="url(#fg3)"/>
+      <path d="M12 30 C8.5 30 7 27 7 24 C7 21 9 19 12 20 C15 19 17 21 17 24 C17 27 15.5 30 12 30 Z" fill="rgba(255,230,80,0.45)"/>
+    </svg>
+  </button>
+</div>
+
+<script>
+const C = document.getElementById('c');
+const ctx = C.getContext('2d');
+let W, H;
+
+let flameIntensity = 0;
+let activeLevel = 0;
+let temperature = 25;
+const MIN_TEMP = 25, MAX_TEMP = 180, AMBIENT = 22;
+let flameParticles = [];
+let atoms = [];
+
+const LEVELS = [0, 0.33, 0.67, 1.0];
+
+const BTN_CONTAINER = document.querySelector('.stove-btns');
+
+function positionBtns() {
+  const l = lay();
+  const cx = l.cx;
+  const cy = l.stoveTopY + l.stoveH * 0.52;
+  BTN_CONTAINER.style.left = cx + 'px';
+  BTN_CONTAINER.style.top  = cy + 'px';
+}
+
+function handleBtn(level) {
+  if (activeLevel === level) {
+    activeLevel = 0;
+    flameIntensity = 0;
+  } else {
+    activeLevel = level;
+    flameIntensity = LEVELS[level];
+  }
+  updateBtns();
+}
+
+function updateBtns() {
+  for (let i = 1; i <= 3; i++) {
+    const btn = document.getElementById('btn' + i);
+    if (btn) btn.classList.toggle('--active', activeLevel === i);
+  }
+}
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  C.width = W * dpr; C.height = H * dpr;
+  C.style.width = W + 'px'; C.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  initAtoms();
+  positionBtns();
+}
+
+function lay() {
+  const portrait = H > W * 1.15;
+
+  if (portrait) {
+    const cx          = W * 0.50;
+    const panW        = Math.min(W * 0.78, 380) * 0.84;
+    const panH        = panW * 0.20;
+    const stoveTopY   = H * 0.78;
+    const stoveH      = Math.max(38, H * 0.054);
+    const burnerY     = stoveTopY + 10;
+    const supportH    = Math.max(38, H * 0.082);
+    const supportTopY = stoveTopY - supportH;
+    const panBottomY  = supportTopY;
+    const panCY       = panBottomY - panH * 0.5;
+    const lensR       = Math.min(W * 0.27, H * 0.155);
+    const lensX       = W * 0.67;
+    const lensY       = H * 0.30;
+    const thermoX     = 20;
+    const thermoY     = H * 0.13;
+    const thermoH     = H * 0.14;
+    const srcX        = cx + panW * 0.18;
+    const srcY        = panCY - panH * 0.28;
+    return {
+      cx, panCY, panW, panH, panBottomY,
+      stoveTopY, stoveH, burnerY,
+      supportH, supportTopY, flameGap: supportH,
+      lensX, lensY, lensR,
+      srcX, srcY, srcR: panW * 0.08,
+      thermoX, thermoY, thermoH,
+    };
+  }
+
+  const cx = W * 0.52;
+  const panW = Math.min(W * 0.4, 360) * 0.70;
+  const panH = panW * 0.2;
+  const stoveTopY = H * 0.62;
+  const stoveH = Math.max(45, H * 0.073);
+  const burnerY = stoveTopY + 10;
+  const supportH = Math.max(35, H * 0.056);
+  const supportTopY = stoveTopY - supportH;
+  const panBottomY = supportTopY;
+  const panCY = panBottomY - panH * 0.5;
+  const lensR = Math.min(W, H) * 0.12;
+  const thermoX = W * 0.09;
+  const thermoY = H * 0.22;
+  const thermoH = H * 0.27;
+  const lensX = thermoX + 40 + lensR;
+  const lensY = thermoY + thermoH * 0.5;
+  const srcX = cx - panW * 0.38;
+  const srcY = panCY - panH * 0.10;
+  return {
+    cx, panCY, panW, panH, panBottomY,
+    stoveTopY, stoveH, burnerY,
+    supportH, supportTopY, flameGap: supportH,
+    lensX, lensY, lensR,
+    srcX, srcY, srcR: panW * 0.08,
+    thermoX, thermoY, thermoH,
+  };
+}
+
+function initAtoms() {
+  const l = lay();
+  const r = l.lensR;
+  atoms = [];
+  const atomR = 6;
+  const hSpacing = atomR * 2.35;
+  const vSpacing = hSpacing * 0.866;
+  const cols = Math.ceil(r * 2.3 / hSpacing) + 1;
+  const rows = Math.ceil(r * 2.3 / vSpacing) + 1;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const hexOff = (row % 2) * hSpacing * 0.5;
+      const bx = l.lensX - (cols - 1) * hSpacing / 2 + col * hSpacing + hexOff;
+      const by = l.lensY - (rows - 1) * vSpacing / 2 + row * vSpacing;
+      const dx = bx - l.lensX, dy = by - l.lensY;
+      if (Math.sqrt(dx * dx + dy * dy) < r * 0.82) {
+        atoms.push({ x: bx, y: by, vx: 0, vy: 0, r: atomR,
+          hue: 15 + Math.random() * 25, baseX: bx, baseY: by });
+      }
+    }
+  }
+}
+
+function updateAtoms(l, tf) {
+  const springK = 0.22, damping = 0.78;
+  const kickStr = 0.04 + tf * 1.54;
+  const maxV   = 0.20 + tf * 3.2;
+  for (const a of atoms) {
+    a.vx += (a.baseX - a.x) * springK;
+    a.vy += (a.baseY - a.y) * springK;
+    a.vx += (Math.random() - 0.5) * kickStr;
+    a.vy += (Math.random() - 0.5) * kickStr;
+    a.vx *= damping; a.vy *= damping;
+    const v = Math.sqrt(a.vx * a.vx + a.vy * a.vy);
+    if (v > maxV) { a.vx = a.vx / v * maxV; a.vy = a.vy / v * maxV; }
+    a.x += a.vx; a.y += a.vy;
+  }
+  for (let i = 0; i < atoms.length; i++) {
+    for (let j = i + 1; j < atoms.length; j++) {
+      const a = atoms[i], b = atoms[j];
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist2 = dx * dx + dy * dy;
+      const minD = a.r + b.r;
+      if (dist2 < minD * minD && dist2 > 0.0001) {
+        const dist = Math.sqrt(dist2);
+        const overlap = (minD - dist) * 0.5;
+        const nx = dx / dist, ny = dy / dist;
+        a.x -= nx * overlap; a.y -= ny * overlap;
+        b.x += nx * overlap; b.y += ny * overlap;
+        const dvn = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+        if (dvn < 0) {
+          const imp = dvn * 0.88;
+          a.vx += imp * nx; a.vy += imp * ny;
+          b.vx -= imp * nx; b.vy -= imp * ny;
+        }
+      }
+    }
+  }
+}
+
+function spawnFlame(l, fi) {
+  const n = Math.floor(fi * 6) + 1;
+  for (let i = 0; i < n; i++) {
+    const spread = l.panW * 0.32 * (0.3 + fi * 0.7);
+    const speed  = (1.5 + Math.random() * 2.5) * (0.4 + fi * 0.6);
+    flameParticles.push({
+      x: l.cx + (Math.random() - 0.5) * spread,
+      y: l.burnerY + (Math.random() - 0.5) * 5,
+      vx: (Math.random() - 0.5) * 0.6, vy: -speed,
+      life: 1, decay: speed / (l.flameGap * (0.65 + fi * 0.3)),
+      size: 4 + Math.random() * 9 * fi,
+      hue: Math.random() < 0.2 ? 55 : Math.random() < 0.45 ? 35 : 14,
+    });
+  }
+}
+
+function updateFlames(l) {
+  for (let i = flameParticles.length - 1; i >= 0; i--) {
+    const p = flameParticles[i];
+    p.x += p.vx; p.y += p.vy;
+    p.vx += (Math.random() - 0.5) * 0.3;
+    p.life -= p.decay; p.size *= 0.988;
+    if (p.y < l.panBottomY) p.life -= p.decay * 3;
+    if (p.life <= 0 || p.size < 0.4) flameParticles.splice(i, 1);
+  }
+}
+
+function drawFlames() {
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of flameParticles) {
+    const a = Math.max(0, p.life) * 0.8;
+    const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.size);
+    g.addColorStop(0,   `hsla(${p.hue},100%,80%,${a})`);
+    g.addColorStop(0.5, `hsla(${p.hue},100%,50%,${a * 0.5})`);
+    g.addColorStop(1,   `hsla(${p.hue},100%,25%,0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+
+function drawStove(l) {
+  const sx = l.cx - l.panW * 0.65, sy = l.stoveTopY, sw = l.panW * 1.3, sh = l.stoveH;
+  const g = ctx.createLinearGradient(sx, sy, sx, sy + sh);
+  g.addColorStop(0, '#2e2e40'); g.addColorStop(0.4, '#383855'); g.addColorStop(1, '#1e1e30');
+  ctx.fillStyle = g; rr(sx, sy, sw, sh, 10); ctx.fill();
+  ctx.strokeStyle = '#4a4a5a'; ctx.lineWidth = 1.5; rr(sx, sy, sw, sh, 10); ctx.stroke();
+  ctx.strokeStyle = '#606078'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.ellipse(l.cx, l.burnerY, l.panW * 0.28, 7, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(l.cx, l.burnerY, l.panW * 0.15, 4, 0, 0, Math.PI * 2); ctx.stroke();
+  if (flameIntensity > 0.02) {
+    const bg = ctx.createRadialGradient(l.cx, l.burnerY, 0, l.cx, l.burnerY, l.panW * 0.32);
+    bg.addColorStop(0, `rgba(255,120,30,${flameIntensity * 0.4})`);
+    bg.addColorStop(1, 'rgba(255,30,0,0)');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.ellipse(l.cx, l.burnerY, l.panW * 0.32, 12, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawSupport(l) {
+  const cx = l.cx, topY = l.supportTopY, botY = l.stoveTopY;
+  const sw = l.panW * 0.42, lsp = sw * 0.85, ltp = sw * 0.65;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const t = (i / 3) - 0.5;
+    const bx = cx + t * 2 * lsp, tx2 = cx + t * 2 * ltp;
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(bx + 2, botY); ctx.lineTo(tx2 + 2, topY + 3); ctx.stroke();
+    const lg = ctx.createLinearGradient(0, botY, 0, topY);
+    lg.addColorStop(0, '#606878'); lg.addColorStop(0.5, '#a0a8b8'); lg.addColorStop(1, '#707880');
+    ctx.strokeStyle = lg; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(bx, botY); ctx.lineTo(tx2, topY + 2); ctx.stroke();
+  }
+  const ry = topY + 1, rx = ltp * 1.0, rrr = 6;
+  const rg = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0);
+  rg.addColorStop(0, '#707880'); rg.addColorStop(0.5, '#b8c0d0'); rg.addColorStop(1, '#707880');
+  ctx.strokeStyle = rg; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.ellipse(cx, ry, rx, rrr, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
+function drawPan(l) {
+  const { cx, panCY: cy, panW: pw, panH: ph } = l;
+  const tf = (temperature - MIN_TEMP) / (MAX_TEMP - MIN_TEMP);
+  const rH = 14 - tf * 10, rL = 36 + tf * 14;
+  ctx.fillStyle = `hsl(${rH},72%,${rL}%)`;
+  ctx.beginPath(); ctx.ellipse(cx, cy + ph * 0.15, pw * 0.44, ph * 0.65, 0, 0, Math.PI); ctx.fill();
+  ctx.fillStyle = `hsl(${rH},68%,${rL + 6}%)`;
+  ctx.beginPath(); ctx.ellipse(cx, cy - ph * 0.15, pw * 0.44, ph * 0.30, 0, 0, Math.PI * 2); ctx.fill();
+  const ig = ctx.createRadialGradient(cx, cy - ph * 0.15, 0, cx, cy - ph * 0.15, pw * 0.40);
+  ig.addColorStop(0, '#3a3a44'); ig.addColorStop(1, '#222230');
+  ctx.fillStyle = ig;
+  ctx.beginPath(); ctx.ellipse(cx, cy - ph * 0.15, pw * 0.38, ph * 0.24, 0, 0, Math.PI * 2); ctx.fill();
+  if (tf > 0.15) {
+    const sh = ctx.createRadialGradient(cx, cy - ph * 0.15, 0, cx, cy - ph * 0.15, pw * 0.36);
+    sh.addColorStop(0, `rgba(255,120,40,${tf * 0.12})`); sh.addColorStop(1, 'rgba(255,80,20,0)');
+    ctx.fillStyle = sh;
+    ctx.beginPath(); ctx.ellipse(cx, cy - ph * 0.15, pw * 0.36, ph * 0.22, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  const hx = cx + pw * 0.44, hy = cy - ph * 0.05;
+  ctx.save(); ctx.translate(hx, hy); ctx.rotate(-0.12);
+  const hg = ctx.createLinearGradient(0, -7, 0, 7);
+  hg.addColorStop(0, '#4a4a58'); hg.addColorStop(1, '#2c2c38');
+  ctx.fillStyle = hg; rr(0, -7, pw * 0.40, 14, 5); ctx.fill();
+  ctx.fillStyle = '#333340'; rr(pw * 0.34, -9, 24, 18, 7); ctx.fill();
+  ctx.restore();
+}
+
+function drawCallout(l) {
+  const { lensX: lx, lensY: ly, lensR: r, srcX: sx, srcY: sy, srcR } = l;
+  const ang = Math.atan2(ly - sy, lx - sx);
+  const perp = ang + Math.PI / 2;
+  const s1x = sx + Math.cos(perp) * srcR, s1y = sy + Math.sin(perp) * srcR;
+  const s2x = sx - Math.cos(perp) * srcR, s2y = sy - Math.sin(perp) * srcR;
+  const l1x = lx + Math.cos(ang + Math.PI - 0.55) * r, l1y = ly + Math.sin(ang + Math.PI - 0.55) * r;
+  const l2x = lx + Math.cos(ang + Math.PI + 0.55) * r, l2y = ly + Math.sin(ang + Math.PI + 0.55) * r;
+  ctx.fillStyle = 'rgba(80,180,255,0.04)';
+  ctx.beginPath(); ctx.moveTo(l1x, l1y); ctx.lineTo(s1x, s1y); ctx.lineTo(s2x, s2y); ctx.lineTo(l2x, l2y); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(80,180,255,0.35)'; ctx.lineWidth = 1.2; ctx.setLineDash([6, 5]);
+  ctx.beginPath(); ctx.moveTo(l1x, l1y); ctx.lineTo(s1x, s1y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(l2x, l2y); ctx.lineTo(s2x, s2y); ctx.stroke();
+  ctx.setLineDash([]);
+  const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.004);
+  ctx.strokeStyle = `rgba(80,200,255,${0.5 + pulse * 0.3})`; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(sx, sy, srcR, 0, Math.PI * 2); ctx.stroke();
+  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, srcR);
+  sg.addColorStop(0, `rgba(80,180,255,${0.1 + pulse * 0.06})`); sg.addColorStop(1, 'rgba(80,180,255,0)');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, srcR, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(80,200,255,0.6)'; ctx.font = `bold ${Math.max(8, l.panW * 0.028)}px Orbitron`; ctx.textAlign = 'center';
+  ctx.fillText('×100', sx, sy + srcR + 13);
+}
+
+function drawLens(l) {
+  const { lensX: lx, lensY: ly, lensR: r } = l;
+  const tf = Math.max(0, (temperature - MIN_TEMP) / (MAX_TEMP - MIN_TEMP));
+  ctx.save();
+  ctx.beginPath(); ctx.arc(lx, ly, r, 0, Math.PI * 2); ctx.clip();
+  const bg = ctx.createRadialGradient(lx, ly, 0, lx, ly, r);
+  bg.addColorStop(0, '#0d1b2a'); bg.addColorStop(1, '#0a1520');
+  ctx.fillStyle = bg; ctx.fillRect(lx - r, ly - r, r * 2, r * 2);
+  ctx.strokeStyle = 'rgba(60,180,255,0.05)'; ctx.lineWidth = 0.5;
+  for (let x = lx - r; x < lx + r; x += 18) { ctx.beginPath(); ctx.moveTo(x, ly - r); ctx.lineTo(x, ly + r); ctx.stroke(); }
+  for (let y = ly - r; y < ly + r; y += 18) { ctx.beginPath(); ctx.moveTo(lx - r, y); ctx.lineTo(lx + r, y); ctx.stroke(); }
+  updateAtoms(l, tf);
+  for (const a of atoms) {
+    const hue = a.hue + tf * 30, lit = 55 + tf * 20;
+    const ag = ctx.createRadialGradient(a.x - a.r * 0.3, a.y - a.r * 0.3, 0, a.x, a.y, a.r);
+    ag.addColorStop(0,   `hsla(${hue},90%,${lit + 15}%,0.95)`);
+    ag.addColorStop(0.6, `hsla(${hue},85%,${lit}%,0.85)`);
+    ag.addColorStop(1,   `hsla(${hue},80%,${lit - 15}%,0.3)`);
+    ctx.fillStyle = ag; ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2); ctx.fill();
+    if (tf > 0.1) {
+      ctx.fillStyle = `hsla(${hue},100%,70%,${tf * 0.12})`;
+      ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 1.7, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#607888'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(lx, ly, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = '#8ab4c8'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(lx, ly, r + 2, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(180,230,255,0.2)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(lx, ly, r - 3, -0.8, 0.5); ctx.stroke();
+  ctx.fillStyle = '#8ab4c8'; ctx.font = `bold ${Math.max(10, r * 0.13)}px Orbitron`; ctx.textAlign = 'center';
+  ctx.fillText('VISÃO ATÔMICA', lx, ly - r - 10);
+}
+
+function drawThermometer(l) {
+  const { thermoX: tx, thermoY: ty, thermoH: th } = l;
+  const tw = 10, bulbR = 11;
+  const tf  = Math.max(0, (temperature - MIN_TEMP) / (MAX_TEMP - MIN_TEMP));
+  const hue = 220 - tf * 210;
+  ctx.strokeStyle = 'rgba(200,225,248,0.22)';
+  ctx.lineWidth = tw; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx, ty + th); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(tx - tw * 0.30, ty + 6); ctx.lineTo(tx - tw * 0.30, ty + th - 6); ctx.stroke();
+  ctx.lineCap = 'butt';
+  const mercH = tf * (th - 8);
+  if (mercH > 0.5) {
+    const mw = Math.round(tw * 0.58);
+    const mg = ctx.createLinearGradient(0, ty + th, 0, ty + th - mercH);
+    mg.addColorStop(0,   `hsl(${hue},90%,36%)`);
+    mg.addColorStop(0.5, `hsl(${hue + 12},84%,50%)`);
+    mg.addColorStop(1,   `hsl(${hue + 20},80%,62%)`);
+    ctx.fillStyle = mg;
+    rr(tx - mw / 2, ty + th - mercH, mw, mercH, mw / 2); ctx.fill();
+    if (mercH > 8) {
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
+      rr(tx - mw / 2 + 1, ty + th - mercH + 4, Math.max(2, mw * 0.38), Math.min(mercH - 8, 20), 1);
+      ctx.fill();
+    }
+  }
+  const bcy = ty + th + bulbR * 0.65;
+  ctx.fillStyle = `hsl(${hue},88%,34%)`;
+  ctx.beginPath(); ctx.arc(tx, bcy, bulbR, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = `hsla(${hue + 18},92%,70%,0.30)`;
+  ctx.beginPath(); ctx.arc(tx - 3, bcy - bulbR * 0.28, 3.5, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawTempReadout(l) {
+  const { lensX: lx, lensY: ly, lensR: r } = l;
+  const tf  = Math.max(0, (temperature - MIN_TEMP) / (MAX_TEMP - MIN_TEMP));
+  const hue = 220 - tf * 210;
+  const rdW = 52, rdH = 20;
+  const rdCX = lx - r - 8 - rdW / 2;
+  const rdCY = ly;
+  ctx.fillStyle = `hsl(${hue},82%,8%)`;
+  rr(rdCX - rdW / 2, rdCY - rdH / 2, rdW, rdH, 6); ctx.fill();
+  ctx.strokeStyle = `hsla(${hue},78%,54%,0.70)`;
+  ctx.lineWidth = 1.2;
+  rr(rdCX - rdW / 2, rdCY - rdH / 2, rdW, rdH, 6); ctx.stroke();
+  ctx.fillStyle = `hsl(${hue},100%,72%)`;
+  ctx.font = 'bold 10px Orbitron'; ctx.textAlign = 'center';
+  ctx.fillText(Math.round(temperature) + '°C', rdCX, rdCY + 4);
+}
+
+function updateTemperature() {
+  const target = flameIntensity < 0.01
+    ? AMBIENT
+    : MIN_TEMP + flameIntensity * (MAX_TEMP - MIN_TEMP);
+  if (temperature < target) temperature += (target - temperature) * 0.003;
+  else temperature -= (temperature - Math.max(AMBIENT, target)) * 0.0015;
+  temperature = Math.max(AMBIENT, Math.min(MAX_TEMP, temperature));
+}
+
+function drawBG() {
+  ctx.fillStyle = '#FBF6EE';
+  ctx.fillRect(0, 0, W, H);
+}
+
+function drawTitle() {
+  const portrait = H > W * 1.15;
+  ctx.textAlign = 'center';
+  if (portrait) {
+    ctx.fillStyle = 'rgba(90,50,20,0.75)';
+    ctx.font = `bold ${Math.max(11, W * 0.042)}px Orbitron`;
+    ctx.fillText('Agitação das partículas', W * 0.50, H * 0.022);
+    ctx.fillStyle = 'rgba(90,50,20,0.42)';
+    ctx.font = `${Math.max(12, W * 0.032)}px Nunito`;
+    ctx.fillText('Como as partículas se comportam com a temperatura', W * 0.50, H * 0.060);
+  } else {
+    ctx.fillStyle = 'rgba(90,50,20,0.75)';
+    ctx.font = `bold ${Math.max(12, W * 0.016)}px Orbitron`;
+    ctx.fillText('Agitação das partículas', W * 0.52, H * 0.04);
+    ctx.fillStyle = 'rgba(90,50,20,0.42)';
+    ctx.font = `${Math.max(9, W * 0.01)}px Nunito`;
+    ctx.fillText('Observe como as partículas se comportam com a variação de temperatura', W * 0.52, H * 0.065);
+  }
+}
+
+function loop() {
+  const l = lay();
+  updateTemperature();
+  drawBG();
+  drawTitle();
+  if (flameIntensity > 0.01) spawnFlame(l, flameIntensity);
+  updateFlames(l);
+  drawStove(l);
+  if (flameIntensity > 0.03) {
+    const gy = (l.burnerY + l.panBottomY) / 2;
+    const rw = l.panW * 0.22 * flameIntensity, rh = l.flameGap * 0.5 * flameIntensity;
+    const gg = ctx.createRadialGradient(l.cx, gy, 0, l.cx, gy, Math.max(rw, rh));
+    gg.addColorStop(0, `rgba(255,140,30,${flameIntensity * 0.14})`); gg.addColorStop(1, 'rgba(255,50,0,0)');
+    ctx.fillStyle = gg; ctx.beginPath(); ctx.ellipse(l.cx, gy, rw * 1.5, rh, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  drawFlames();
+  drawSupport(l);
+  drawPan(l);
+  drawCallout(l);
+  drawLens(l);
+  drawTempReadout(l);
+  drawThermometer(l);
+  requestAnimationFrame(loop);
+}
+
+window.addEventListener('resize', resize);
+resize();
+loop();
+</script>
+</body>
+</html>
